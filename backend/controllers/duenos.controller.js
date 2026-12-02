@@ -13,6 +13,18 @@ const validarPropietario = (body) => {
   }
 
   const correo = body.correo?.trim() || null
+  const optional = {}
+  if (body.fecha_nacimiento !== undefined) {
+    const value = body.fecha_nacimiento
+    if (value !== '' && value !== null && (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(value)) || new Date(value).toISOString().slice(0, 10) !== value || value > new Date().toISOString().slice(0, 10))) {
+      return { error: 'La fecha de nacimiento debe ser válida y no futura.' }
+    }
+    optional.fecha_nacimiento = value || null
+  }
+  if (body.sexo !== undefined) {
+    if (body.sexo !== null && !['', 'masculino', 'femenino', 'otro', 'no_especificado'].includes(body.sexo)) return { error: 'Selecciona un sexo válido.' }
+    optional.sexo = body.sexo || null
+  }
   if (correo && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo)) {
     return { error: 'El correo debe tener un formato válido.' }
   }
@@ -23,6 +35,7 @@ const validarPropietario = (body) => {
     telefono: body.telefono?.trim() || null,
     correo,
     direccion: body.direccion?.trim() || null,
+    ...optional,
   } }
 }
 
@@ -34,14 +47,21 @@ const obtenerDuenos = async (req, res) => {
         const offset = req.query.offset === undefined ? 0 : Number(req.query.offset)
         const data = { q: texto(req.query.q, 'La búsqueda', 150), offset: entero(offset, 0, 100000, 'La página') }
         const result = await (req.supabase || createUserClient(req.accessToken)).rpc('vettrack_plataforma', { p_operacion: 'propietarios_resumen', p_datos: data })
-        return res.json(datoRPC(result))
+        const summary = datoRPC(result)
+        if (summary.filas?.length) {
+          const extra = await (req.supabase || createUserClient(req.accessToken)).from('dueno')
+            .select('id_dueno, fecha_nacimiento, sexo, fecha_registro').in('id_dueno', summary.filas.map(row => row.id_dueno))
+          const details = datoRPC(extra)
+          summary.filas = summary.filas.map(row => ({ ...row, ...details.find(item => item.id_dueno === row.id_dueno) }))
+        }
+        return res.json(summary)
       } catch (error) { return responderError(res, error) }
     }
     const supabase = createUserClient(req.accessToken)
 
     const { data, error } = await supabase
       .from('dueno')
-      .select('id_dueno, nombre, telefono, correo, direccion')
+      .select('id_dueno, nombre, telefono, correo, direccion, fecha_nacimiento, sexo, fecha_registro')
       .order('nombre')
 
     if (error) {
@@ -90,7 +110,7 @@ const crearDueno = async (req, res) => {
         ...validated.data,
         id_veterinaria: perfil.id_veterinaria,
       })
-      .select('id_dueno, nombre, telefono, correo, direccion')
+      .select('id_dueno, nombre, telefono, correo, direccion, fecha_nacimiento, sexo, fecha_registro')
       .single()
 
     if (error) {
@@ -126,7 +146,7 @@ const actualizarDueno = async (req, res) => {
         ...validated.data,
       })
       .eq('id_dueno', id)
-      .select('id_dueno, nombre, telefono, correo, direccion')
+      .select('id_dueno, nombre, telefono, correo, direccion, fecha_nacimiento, sexo, fecha_registro')
       .maybeSingle()
 
     if (error) {

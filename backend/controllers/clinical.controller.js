@@ -117,12 +117,14 @@ const addService = run('vettrack_agregar_servicio_consulta', req => {
 const finish = async (req, res) => {
   try {
     noBody(req)
-    const data = checked(await req.supabase.rpc('vettrack_finalizar_consulta', { p_id: validarId(req.params.id) }))
+    const result = await req.supabase.rpc('vettrack_finalizar_consulta', { p_id: validarId(req.params.id) })
+    if (result.error?.code === '42703') fallar(502, 'No fue posible finalizar la consulta por un problema de configuración del sistema. Contacta a soporte.')
+    const data = checked(result)
     let pending = false
     // Idempotent finalization stores immutable snapshots first. If rendering is
     // interrupted, authenticated document downloads can retry from those snapshots.
     for (const meta of data.documentos || []) {
-      if (meta.revision !== data.consulta.revision) continue
+      if (meta.revision !== data.consulta.revision || meta.tipo !== 'nota_consulta') continue
       try {
         const doc = datoRPC(await req.supabase.rpc('vettrack_documento_clinico', { p_id: meta.id_documento }))
         await generateClinicalPDF(doc, { logoBuffer: await loadDocumentLogo(req.supabase, doc) })

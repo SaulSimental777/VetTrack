@@ -1,3 +1,4 @@
+import { ExportExcelButton } from '../components/ExportExcelButton'
 import { StatusBadge } from '../components/StatusBadge'
 import { useEffect, useId, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
@@ -554,7 +555,7 @@ function Usuarios() {
 
   return (
     <div className="users-page">
-      <div className="users-page-header"><div><span className="eyebrow">Configuración / Usuarios</span><h3>Usuarios</h3><p>Administra las cuentas, los roles y el acceso a tu clínica.</p></div>{can('usuarios.crear') && <button type="button" className="primary-button" disabled={loading || Boolean(activeDialog)} onClick={() => open({ tipo: 'editor', usuario: null })}>+ Nuevo usuario</button>}</div>
+      <div className="users-page-header"><div><span className="eyebrow">Configuración / Usuarios</span><h3>Usuarios</h3><ExportExcelButton report="usuarios" filters={{q:query}}/><p>Administra las cuentas, los roles y el acceso a tu clínica.</p></div>{can('usuarios.crear') && <button type="button" className="primary-button" disabled={loading || Boolean(activeDialog)} onClick={() => open({ tipo: 'editor', usuario: null })}>+ Nuevo usuario</button>}</div>
       {notice && <p className="users-notice success" role="status">{notice}</p>}
       {accessError && <p className="users-notice error" role="alert">{accessError}</p>}
       <section className="users-card" aria-labelledby="users-list-title" aria-busy={loading}>

@@ -16,7 +16,7 @@ export interface ClinicalBundle {
 }
 export interface ClosureOrder {
   id_orden: string; id_consulta: string; id_documento: string | null; estado: string; revision: number; creado_en: string
-  contenido: { paciente: { nombre: string }; propietario: { nombre: string }; medico: { nombre: string }; servicios: { nombre: string; precio_aplicado: number }[]; productos: { nombre: string; cantidad: number }[]; proxima_cita: string | null; observaciones_administrativas: string | null }
+  contenido: { paciente: { nombre: string }; propietario: { nombre: string }; medico: { nombre: string }; servicios: { nombre: string; precio_aplicado: number }[]; productos: { nombre: string; cantidad: number; entregar?: boolean; presentacion?: string | null; concentracion?: string | null }[]; proxima_cita: string | null; observaciones_administrativas: string | null }
 }
 export interface ClinicalField { key: string; label: string; type?: 'text' | 'textarea' | 'number' | 'date' | 'select'; required?: boolean; options?: [string, string][]; max?: number; step?: string }
 export const clinicalSections: { kind: ClinicalKind; key: 'diagnosticos' | 'tratamientos' | 'vacunas' | 'desparasitaciones' | 'estudios'; module: string; label: string; fields: ClinicalField[] }[] = [

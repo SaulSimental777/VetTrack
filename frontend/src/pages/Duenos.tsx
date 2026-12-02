@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { ExportExcelButton } from '../components/ExportExcelButton'
 import { apiFetch } from '../lib/api'
 import { usePermissions } from '../lib/permissions'
 import './Duenos.css'
@@ -11,6 +12,8 @@ interface Dueno {
   telefono: string | null
   correo: string | null
   direccion: string | null
+  fecha_nacimiento?: string | null
+  sexo?: string | null
   total_pacientes?: number | null
   pacientes?: { id_mascota: string; nombre: string }[]
 }
@@ -38,6 +41,7 @@ function Duenos() {
   const [telefono, setTelefono] = useState('')
   const [correo, setCorreo] = useState('')
   const [direccion, setDireccion] = useState('')
+  const [fechaNacimiento,setFechaNacimiento]=useState(''),[sexo,setSexo]=useState('')
 
 const cargarDuenos = async () => {
   setLoading(true)
@@ -86,6 +90,7 @@ const cargarDuenos = async () => {
     setTelefono('')
     setCorreo('')
     setDireccion('')
+    setFechaNacimiento('');setSexo('')
   }
 
   const abrirModal = () => {
@@ -104,6 +109,7 @@ const cargarDuenos = async () => {
   setTelefono(dueno.telefono ?? '')
   setCorreo(dueno.correo ?? '')
   setDireccion(dueno.direccion ?? '')
+  setFechaNacimiento(dueno.fecha_nacimiento ?? '');setSexo(dueno.sexo ?? '')
 
   setError('')
   setModalAbierto(true)
@@ -150,6 +156,8 @@ const cargarDuenos = async () => {
     telefono: telefono.trim(),
     correo: correo.trim(),
     direccion: direccion.trim(),
+    fecha_nacimiento: fechaNacimiento || null,
+    sexo: sexo || null,
   }
 
   try {
@@ -234,12 +242,13 @@ const eliminarDueno = async () => {
           </p>
         </div>
 
+        <div className="operations-actions export-actions"><ExportExcelButton report="propietarios" filters={{q:busqueda}} />
         {can('propietarios.crear') && <button
           className="primary-button"
           onClick={abrirModal}
         >
           + Nuevo propietario
-        </button>}
+        </button>}</div>
       </div>
 
       <div className="duenos-card">
@@ -415,6 +424,7 @@ const eliminarDueno = async () => {
                   />
                 </div>
 
+                <div className="form-row"><div className="form-group"><label htmlFor="owner-birth">Fecha de nacimiento (opcional)</label><input id="owner-birth" type="date" max={new Date().toISOString().slice(0,10)} value={fechaNacimiento} onChange={e=>setFechaNacimiento(e.target.value)}/></div><div className="form-group"><label htmlFor="owner-sex">Sexo (opcional)</label><select id="owner-sex" value={sexo} onChange={e=>setSexo(e.target.value)}><option value="">Sin especificar</option><option value="masculino">Masculino</option><option value="femenino">Femenino</option><option value="otro">Otro</option><option value="no_especificado">Prefiero no especificar</option></select></div></div>
                 {error && (
                   <div className="modal-error">
                     {error}

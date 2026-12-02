@@ -1,4 +1,5 @@
 import { SearchableSelect } from '../components/SearchableSelect'
+import { ExportExcelButton } from '../components/ExportExcelButton'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent } from 'react'
 import { apiFetch } from '../lib/api'
@@ -141,7 +142,7 @@ function Pacientes() {
     <div className="duenos-page pacientes-page">
       <div className="duenos-header">
         <div><span className="eyebrow">Clínica / Pacientes</span><h3>Pacientes</h3><p>Administra los datos básicos de los pacientes de tu clínica.</p></div>
-        {can('pacientes.crear') && <button className="primary-button" type="button" disabled={loading || !propietarios.length || Boolean(ownersError)} onClick={() => openEditor(null)}>+ Nuevo paciente</button>}
+        <div className="operations-actions export-actions"><ExportExcelButton report="pacientes" filters={{q:busqueda}} />{can('pacientes.crear') && <button className="primary-button" type="button" disabled={loading || !propietarios.length || Boolean(ownersError)} onClick={() => openEditor(null)}>+ Nuevo paciente</button>}</div>
       </div>
       {ownersError && <p className="pacientes-alert" role="alert">{ownersError}</p>}
       {can('pacientes.crear') && !loading && !ownersError && !propietarios.length && <p className="pacientes-alert">Solicita que se registre un propietario antes de agregar un paciente.</p>}

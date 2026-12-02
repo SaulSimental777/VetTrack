@@ -78,12 +78,13 @@ deadline.unref();
     }
   }.toString()+')('+JSON.stringify(permissionFixture)+');'});
 
+  await cdp('Page.addScriptToEvaluateOnNewDocument',{source:'('+require('./fixtures/reports-browser.cjs').toString()+')('+JSON.stringify(require('../../backend/services/report-catalog').catalog)+');'});
   const text=s=>evaluate('document.body.innerText.includes('+JSON.stringify(s)+')');
   const click=s=>evaluate(`(()=>{const scope=document.querySelector('dialog[open]')||document;const b=[...scope.querySelectorAll('button')].find(b=>b.textContent.includes(${JSON.stringify(s)})&&!b.disabled);if(!b)throw Error('Missing action '+${JSON.stringify(s)});b.click()})()`);
   const fill=(selector,value)=>evaluate(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,${JSON.stringify(value)});e.dispatchEvent(new Event('input',{bubbles:true}))})()`);
-  const route=async p=>{await evaluate('location.hash='+JSON.stringify(p));await wait(90);await until(()=>evaluate('!!document.querySelector(".content h3")&&!document.querySelector(".users-loading")&&!document.querySelector(".content").innerText.includes("Cargando módulo")'),'module '+p);};
+  const route=async p=>{await evaluate('location.hash='+JSON.stringify(p));await wait(90);await until(()=>evaluate('!!document.querySelector(".content h3,.home-page")&&!document.querySelector(".users-loading")&&!document.querySelector(".content").innerText.includes("Cargando módulo")'),'module '+p);};
   const shot=async name=>{await wait(240);const result=await cdp('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});fs.writeFileSync(path.join(temp,name+'.png'),Buffer.from(result.data,'base64'));};
-  const login=async role=>{await cdp('Page.navigate',{url:base+'/?as='+role+'#'+(role==='superadmin'?'/superadmin/dashboard':'/dashboard')});await until(()=>text('Iniciar sesión'),'login');await fill('input[type=email]',role+'@example.test');await fill('input[type=password]','MockOnly123!');await click('Iniciar sesión');await until(()=>evaluate('!!document.querySelector(".content h3")'),'workspace');await wait(180);};
+  const login=async role=>{await cdp('Page.navigate',{url:base+'/?as='+role+'#'+(role==='superadmin'?'/superadmin/dashboard':'/dashboard')});await until(()=>text('Iniciar sesión'),'login');await fill('input[type=email]',role+'@example.test');await fill('input[type=password]','MockOnly123!');await click('Iniciar sesión');await until(()=>evaluate('!!document.querySelector(".content h3,.home-page")'),'workspace');await wait(180);};
   const sizes=[[1920,1080],[1536,864],[1366,768],[1280,720],[1024,768],[820,1180],[768,1024],[390,844]];
   const pages=[['/dashboard','dashboard.ver'],['/propietarios','propietarios.ver'],['/pacientes','pacientes.ver'],['/citas','citas.ver'],['/clinica','consultas.ver'],['/expediente','expediente.ver'],['/ordenes-recepcion','orden_recepcion.ver'],['/medicos','medicos.ver'],['/horarios','horarios.ver'],['/servicios','servicios.ver'],['/inventario','inventario.ver'],['/proveedores','proveedores.ver'],['/compras','compras.ver'],['/pagos','pagos.ver'],['/reportes','reportes.ver'],['/configuracion','configuracion.ver'],['/configuracion/usuarios','usuarios.ver'],['/soporte',null]];
   let checkpoints=0;
@@ -139,7 +140,7 @@ deadline.unref();
     }
     await cdp('Emulation.setDeviceMetricsOverride',{width:1536,height:864,deviceScaleFactor:1,mobile:false});
     if(role!=='superadmin'){
-      await route('/dashboard');await until(()=>text('Hola,'),'Inicio greeting');assert.equal(await text('Dashboard'),false,'visible name');
+      await route('/dashboard');await until(()=>evaluate('!!document.querySelector(".home-page")'),'Inicio ready');assert.equal(await text('Dashboard'),false,'visible name');
       if(!permissionFixture[role].includes('pagos.ver')){assert.equal(await text('Pagos pendientes'),false);assert.equal(await text('Por cobrar'),false);}
       if(role==='admin'){
         await click('Nueva cita');await until(()=>evaluate('!!document.querySelector("#appointment-owner")'),'Inicio opens existing appointment wizard');await shot('inicio-new-appointment');await click('Cancelar');

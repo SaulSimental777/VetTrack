@@ -105,15 +105,17 @@ test('professional license, additional services and reopening are bounded and te
   assert.equal((await request(`/consultas/${id(3)}/servicios`, 'POST', { id_servicio: id(4) })).status, 200)
   assert.equal((await request(`/consultas/${id(3)}/reabrir`, 'POST', { motivo: ' ' })).status, 400)
 })
-test('finalizing generates all snapshots automatically and retries remain idempotent', async () => {
+test('finalizing renders only the consultation note and preserves other historical metadata', async () => {
   const docs = Object.keys(titles).map((tipo, index) => ({ ...document(tipo), id_documento: id(10 + index) }))
   plan('vettrack_finalizar_consulta', { consulta: { revision: 1 }, documentos: docs.map(({ contenido, ...meta }) => { void contenido; return meta }) })
   for (const doc of docs) {
     if (doc.tipo === 'orden_recepcion') doc.contenido = { ...doc.contenido.contexto, consulta: doc.contenido.consulta, servicios: doc.contenido.servicios, productos: [] }
-    plan('vettrack_documento_clinico', doc)
+    if(doc.tipo==='nota_consulta')plan('vettrack_documento_clinico', doc)
   }
   const result = await request(`/consultas/${id(3)}/finalizar`, 'POST')
   assert.equal(result.status, 200); assert.equal(result.body.documentos_pendientes, false)
+  assert.equal(state.calls.filter(c=>c.name==='vettrack_documento_clinico').length,1)
+  assert.equal(result.body.documentos.length,4)
 })
 test('finalization explains missing license without exposing database errors', async () => {
   plan('vettrack_finalizar_consulta', null, null, { code: '22023', message: 'Cédula profesional requerida para emitir receta' })
@@ -121,6 +123,37 @@ test('finalization explains missing license without exposing database errors', a
   assert.equal(result.status, 400); assert.match(result.body.error, /cédula/)
   assert.doesNotMatch(JSON.stringify(result.body), /private\.|auth.users|service_role/)
 })
+test('clinical decimals preserve one and two decimal places on save', async () => {
+  for (const temperatura of [38, 38.2, 38.5, 38.66, 39.1, 40.25]) {
+    const body = { temperatura, frecuencia_cardiaca: 92, frecuencia_respiratoria: 24, trc: '1.5', peso: 20 }
+    plan('vettrack_guardar_consulta', {}, args => assert.deepEqual(args.p_datos, body))
+    assert.equal((await request(`/consultas/${id(3)}`, 'PUT', body)).status, 200)
+  }
+})
+
+test('finalization supports a single note with and without prescribed medication', async () => {
+  for (const hasMedication of [true, false]) {
+    const doc = document('nota_consulta', 'I'); doc.contenido.pdf_version = 4
+    if (!hasMedication) doc.contenido.receta = null
+    const data = { consulta: { revision: 1, estado: 'finalizada' }, receta: doc.contenido.receta, documentos: [{ id_documento: id(10), revision: 1, tipo: 'nota_consulta' }], ordenes: [{ contenido: { productos: doc.contenido.receta?.detalles || [] } }] }
+    plan('vettrack_finalizar_consulta', data)
+    plan('vettrack_documento_clinico', doc)
+    const result = await request(`/consultas/${id(3)}/finalizar`, 'POST')
+    assert.equal(result.status, 200)
+    assert.deepEqual(result.body.documentos.map(d => d.tipo), ['nota_consulta'])
+    assert.deepEqual(result.body.ordenes, data.ordenes)
+    assert.equal(result.body.documentos_pendientes, false)
+  }
+})
+
+test('finalization schema errors explain the system issue without exposing SQL', async () => {
+  plan('vettrack_finalizar_consulta', null, null, { code: '42703', message: 'column m.id_veterinaria does not exist' })
+  const result = await request(`/consultas/${id(3)}/finalizar`, 'POST')
+  assert.equal(result.status, 502)
+  assert.match(result.body.error, /configuración del sistema/)
+  assert.doesNotMatch(result.body.error, /column|id_veterinaria|42703|private/)
+})
+
 test('clinical downloads are authenticated, private and generated from frozen data', async () => {
   plan('vettrack_documento_clinico', document())
   const result = await request(`/documentos/${id(10)}`)

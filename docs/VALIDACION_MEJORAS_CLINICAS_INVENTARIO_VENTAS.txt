@@ -1,0 +1,362 @@
+VETTRACK — MEJORAS CLÍNICAS, INVENTARIO Y PUNTO DE VENTA
+Fecha local: 5 de diciembre de 2026, America/Tijuana.
+Entorno: Frontend local + Backend local + Supabase remoto.
+Proyecto: VetTrack / yugbrcyrztwksiewzuvy.
+Rama: feature/consulta-expediente-cobro.
+HEAD: c7c8ed50cdd6cc2cd4182bc1e9d08ba54982a57e.
+Sin commit nuevo, push, merge, hosting ni CI/CD. Sin escrituras en companero.
+
+1. VACUNAS
+Al registrar durante consulta se elige entre aplicación anterior, producto del
+propietario aplicado durante la consulta y aplicación con producto de la clínica.
+Antecedente: nombre, fecha opcional y observaciones; queda en expediente sin
+consulta ficticia, consumo ni cobro. No entra como aplicación actual en el PDF.
+Producto del propietario: aplicación actual vinculada a la consulta y al PDF,
+sin inventario ni cobro del producto. Los servicios se cobran normalmente.
+Producto de clínica: producto y cantidad obligatorios, FEFO y movimiento físico
+atómicos, precio congelado y orden de cobro. No se solicita lote manual.
+Se ocultan registro_tipo, origen y evidencia en la captura y resumen habitual.
+
+2. DESPARASITACIÓN
+Los mismos tres casos. Fecha y dosis no son obligatorias para antecedentes.
+Aplicación actual exige fecha; dosis se captura cuando corresponde. Solo la
+aplicación de producto de la clínica consume inventario y cobra el producto.
+
+3. ESTUDIOS
+Se conserva solicitud y posterior resultado sobre el mismo registro, incluso
+después de cerrar consulta. Se conserva el resultado externo independiente.
+Campos agrupados; se oculta Registrar mientras se captura. Tras guardar aparece
+Registrar otro estudio. No se incluyen estudios en el nuevo PDF del propietario.
+
+4. EVALUACIÓN
+Frecuencia cardiaca (lpm), Frecuencia respiratoria (rpm), TRC (segundos).
+Se conserva el modelo y validaciones de los signos vitales.
+
+5. PRONÓSTICO
+Se retira de la captura habitual y de la nueva Nota de Consulta PDF.
+La columna y los registros históricos se conservan.
+
+6. TRATAMIENTOS Y PDF
+Los tratamientos continúan en consulta y expediente. No se imprimen en la nueva
+nota para propietario. Los renderizadores históricos v4/v5 se conservan.
+
+7. PRODUCTOS UTILIZADOS
+Se conserva producto → cantidad → motivo de uso/aplicación → movimiento FEFO →
+stock → cobro. El médico no captura precio, saldo, actor ni datos del movimiento.
+Aplicaciones actuales son idempotentes y la evidencia física es inmutable.
+
+8. RECETA Y CANTIDAD
+Prescribir no descuenta stock. Se puede recetar un medicamento no inventariado.
+Entregar desde clínica sigue siendo una solicitud administrativa autorizada.
+receta_detalle.cantidad conserva la cantidad física en la unidad del producto
+de inventario: no se convierte automáticamente una dosis en tabletas o cajas.
+Se aclara en UI y no se imprime en la nueva nota del propietario.
+
+9. PDF FINAL
+Nueva versión 6 para notas futuras. Estructura:
+  Encabezado de clínica/logo, médico y datos profesionales disponibles.
+  Propietario/paciente, especie, raza, sexo, edad y peso cuando estén disponibles.
+  Diagnósticos registrados.
+  Un bloque por medicamento, con nombre completo, concentración, presentación,
+  dosis, frecuencia, duración, vía e indicaciones completas.
+  Cuidados en casa.
+  Vacunas/desparasitación aplicadas durante ESA consulta, si existen.
+  Próxima cita sugerida, fecha, médico, firma y páginas.
+No se imprimen secciones vacías, motivo, anamnesis, exploración, observaciones
+clínicas generales, signos vitales, tratamientos, estudios, pronóstico, principio
+activo, cantidad física, precios, movimientos ni cabecera receta.indicaciones.
+Nombres extensos e instrucciones se parten en líneas y páginas sin resumir.
+Las notas normales y escasas de la prueba caben en una página; no se fuerza a
+una página una consulta con más información. PDFs históricos conservados.
+
+10. INVENTARIO
+Navegación agrupada: Catálogo (medicamentos, insumos, productos de venta),
+Existencias (stock/lotes, caducidades), Historial (movimientos con permiso).
+Se conservan lotes, FEFO, alertas y compras. Las ventas se cobran desde Ventas.
+
+11. CREAR/EDITAR PRODUCTO
+Tipo independiente de condición de venta: venta permitida, requiere receta
+VetTrack o solo uso interno. Un insumo puede venderse. Los medicamentos mantienen
+los controles de grupo y receta. Editar un producto interno no retira por sí
+solo su requisito previo de receta. No se cambia automáticamente el grupo.
+
+12. MOVIMIENTOS
+Ajuste manual con cantidad positiva/negativa y motivo obligatorio. No sustituye
+compras, ventas ni aplicaciones clínicas. Se muestra el nombre real del usuario;
+su UUID permanece como identidad de auditoría en la base de datos.
+Se conserva el historial de movimientos físicos y la trazabilidad de lotes.
+
+13. PRODUCTOS ADICIONALES EN ORDEN
+Recepción puede agregar, cambiar cantidad y quitar productos vendibles antes
+de pagar. Se recalcula el importe en SQL. El borrador no descuenta inventario.
+Stock/FEFO, movimiento, snapshot de líneas y pago se consolidan en la misma
+transacción. Fondos insuficientes o falta de stock no dejan un consumo parcial.
+Las órdenes pagadas/anuladas no permiten estas modificaciones.
+Los medicamentos con receta se resuelven mediante su entrega VetTrack autorizada.
+
+14. VENTAS / PUNTO DE VENTA
+Pantalla /ventas, buscador, carrito de varios productos, cantidades, eliminación,
+cliente opcional, métodos de pago, confirmación, recibo y ventas registradas.
+Se pueden cobrar ventas históricas preparadas que siguen pendientes, respetando
+sus líneas. Se bloquea la antigua entrega sin pago y se utiliza el cobro atómico.
+
+15. MEDICAMENTOS
+Se exige receta interna VetTrack válida cuando requiere_receta o grupo II lo
+requieren. Se valida detalle actual, orden, tenant, cantidad física, documento
+inmutable y datos profesionales mediante el guard existente de entrega.
+Grupo I y sin clasificar no permiten esta entrega comercial.
+No hay carga ni aceptación de recetas externas.
+Una receta cobrada en Ventas resuelve la entrega original y aporta subtotal cero
+en esa orden para impedir cobrar dos veces el mismo medicamento.
+
+16. PAGO INDEPENDIENTE
+Reutiliza pago y su recibo congelado, con id_venta y sin id_orden/id_cita/id_dueno.
+No crea propietario, paciente, cita ni consulta artificial. MXN/USD con efectivo,
+tipo de cambio de caja de la clínica, importe recibido, equivalente y cambio.
+La cotización USD y los importes quedan guardados en el recibo. Otros métodos
+no reciben campos de caja de efectivo. Reintento conserva pago/movimientos únicos.
+
+17. REPORTES
+Ingresos a partir de pago: cobros clínicos y ventas independientes una sola vez.
+Productos vendidos: movimientos físicos de venta/entrega, sin pendientes ni uso
+clínico. Productos utilizados: uso_clinico, separado de ventas.
+Inventario/movimientos conserva tipos, usuario, cantidad, precio y referencia.
+Se añadió el reporte de movimientos de inventario. No se implementaron pendientes
+anteriores ajenos de UTC/Tijuana, duración o paginación de reportes.
+
+18. ARCHIVOS
+Principales áreas de este paquete:
+  backend/controllers/clinical-flow.controller.js
+  backend/controllers/commerce.controller.js
+  backend/controllers/inventory.controller.js
+  backend/controllers/final-operations.controller.js
+  backend/routes/commerce.routes.js, backend/index.js
+  backend/services/consultation-note-v6.js, clinical-pdf-v6.js, clinical-pdf.js
+  backend/services/payment-receipt.js, report-catalog.js, reports.js
+  backend/tests/clinical.test.js, clinical-pdf-v6.test.js, commerce.test.js,
+  inventory.test.js
+  backend/scripts/validate-clinical-commerce-pdfs.cjs
+  frontend/src/components/ClinicalFlowEditor.tsx, OrderProducts.tsx, CashFields.tsx
+  frontend/src/lib/clinical.ts, inventory.ts, commerce.ts, cash.ts,
+  final-operations.ts
+  frontend/src/pages/Clinica.tsx, Inventario.tsx, Ventas.tsx,
+  FinalOperations.tsx, OrdenesRecepcion.tsx
+  frontend/src/App.tsx, frontend/package.json
+  frontend/tests/clinical-commerce-ui.cjs y fixtures/commerce-browser.cjs
+  Frontend: ajustes de fixtures y suites anteriores para las rutas/etiquetas nuevas.
+  SQL: migración incremental, clinical_commerce.sql, runner local y regresiones.
+El árbol ya tenía trabajo clínico sin commit antes de este paquete. El listado
+completo al final incluye también esos cambios anteriores; no se descartaron.
+
+19. MIGRACIÓN NUEVA
+Archivo: supabase/migrations/20261206050125_clinical_experience_point_of_sale.sql
+SHA256: 58407813feb2d893023c2806a9a86c6f07ef35556a3dda0b509e7f6fbb934195
+MD5 del SQL completo: fc7a4bac965dfa4fc79d12b4398efb71
+Es incremental y transaccional. Añade venta_habilitada, vínculo de pago a venta,
+vínculos/solicitud/auditoría de ventas, 8 índices y constraints tenant/receta.
+Permite fecha histórica desconocida de preventivos. Añade RPC vettrack_comercio.
+Actualiza funciones de preventivos, historial, cobro, entregas, nota y reportes.
+No crea tablas clínicas ficticias, permisos nuevos ni roles nuevos.
+Anterior INTACTA: 20261204032726_clinical_flow_prevention_billing.sql
+SHA256 anterior: 7d3ac79de44aee67313f54c38dd35c8f1e756f99ec2aabbab72b8070f50fda8e
+Su versión remota previa sigue siendo 20261204061537.
+
+20. PRUEBAS
+Backend npm.cmd test: 348/348, sin fallos ni omitidas.
+Frontend npm.cmd run lint: PASS.
+Frontend npm.cmd run build: PASS.
+Frontend npm.cmd run test:ui: ocho suites PASS:
+  clinic-operations-ui, clinical-ui, inventory-ui, final-ux-ui, platform-ui,
+  global-ui, clinical-flow-ui, clinical-commerce-ui.
+Regresión adicional phase9-ui: PASS, 112 verificaciones visuales.
+Global UI: PASS, 452 verificaciones en ocho tamaños y cuatro roles.
+Nueva UI: seis capturas preventivas, fechas/dosis opcionales, estudios,
+productos adicionales, retiro, stock insuficiente, cobro, carrito, MXN/USD,
+recibo, receta interna, permisos delegados/negados, barreras de rol y móvil.
+También se prueba creación de insumo vendible y conservación de receta al editar
+un medicamento solo interno.
+SQL local: node supabase/tests/run-clinical-flow-local.cjs --commerce.
+PostgreSQL 17 desechable, fixtures locales con BEGIN/ROLLBACK. Sin .env ni Supabase
+remoto. Las carreras se ejecutan en esa misma instancia local desechable.
+Se mantienen las suites históricas en su etapa y se repiten regresiones sobre
+el esquema final. La prueba de inventario distingue el flujo histórico de la
+entrega/cobro atómicos actuales; ambas conservan el descuento exactamente una vez.
+Concurrencia: reintentos de preventivos, clave compartida, reapertura/entrega,
+entrega/no-entrega, resolución/pago, pagos duplicados, venta duplicada entre
+actores, competencia por último stock y venta de receta versus pago de su orden.
+No sobreventa, doble movimiento, doble cobro ni deadlock en esas pruebas.
+Reportes SQL: seis líneas vendidas y cuatro pagos con suma 2780 en fixture
+principal; uso clínico separado. Las pruebas extra de stock usan savepoint.
+PDF v6: normal 1 página, escaso 1, caso SQL completo 2, largo con 12 medicamentos
+13 páginas, recibo independiente 1. Verificación de texto completo, exclusiones,
+límites, firma final, paginación y renderizado a PNG.
+PDF v5: cuatro casos y recibo PASS. Backend también verifica v4/v5 históricos.
+Arranque de aplicación backend local: PASS; servidor efímero cerrado al terminar.
+
+21. DIFF-CHECK
+git diff --check: PASS. No se agregó ningún archivo al índice de Git.
+
+22. APLICACIÓN Y VALIDACIÓN REMOTA
+Aplicada SÍ, una sola vez, mediante apply_migration de Supabase.
+Versión registrada: 20261206054912, clinical_experience_point_of_sale.
+El mecanismo remoto asignó esa versión al archivo local 20261206050125.
+La fila de migraciones contiene un bloque con MD5 exacto del SQL local.
+Errores de aplicación: ninguno.
+17 cuerpos de funciones coinciden con el SQL aprobado; anon no ejecuta ninguno.
+RPC público SECURITY INVOKER. Helpers de venta y delegados privados sin EXECUTE directo
+para authenticated; solo dispatchers guardados conservan su acceso necesario.
+8 índices válidos y 8 constraints revisadas/validadas; columnas/defaults correctos.
+RLS habilitada en las 49 tablas públicas existentes. Huellas de RLS, policies,
+triggers y grants de tablas iguales antes y después.
+No INSERT/UPDATE/DELETE directo de authenticated en producto, pago, ventas,
+detalles, movimientos, lotes o resolucion_entrega. anon sin SELECT en ellas.
+Se conserva rol_permiso + usuario_permiso. No se confunde Superadmin con clínica.
+Médico no obtiene caja ni ventas por delegación aislada. Recepción puede recibir
+crear/editar/movimientos por excepción individual sin acceso al expediente.
+
+Conteos antes → después; huellas de valores preexistentes iguales:
+  perfiles 13 → 13; propietarios 15 → 15; pacientes 10 → 10;
+  citas 16 → 16; consultas 14 → 14; documentos 33 → 33;
+  recetas 4 → 4; detalles de receta 4 → 4; diagnósticos 7 → 7;
+  tratamientos 3 → 3; estudios 3 → 3; vacunas 1 → 1;
+  desparasitaciones 0 → 0; productos 5 → 5; movimientos 9 → 9;
+  lotes 6 → 6; movimientos de lote 9 → 9; pagos 6 → 6;
+  órdenes 12 → 12; ventas preparadas 1 → 1; detalles de venta 1 → 1;
+  rol_permiso 144 → 144; usuario_permiso 2 → 2; permisos 83 → 83;
+  clínicas 9 → 9.
+La comparación de producto/venta/pago excluye únicamente las columnas nuevas.
+venta_habilitada inicializada de forma compatible sin cambiar requiere_receta
+ni grupo_prescripcion. Datos clínicos y documentos existentes no reescritos.
+Escrituras clínicas/de pagos de prueba en remoto: NO.
+No se ejecutaron suites con fixtures contra el remoto; solo lecturas técnicas
+después de la migración autorizada.
+
+Advisors antes → después:
+  Protección de contraseñas filtradas deshabilitada: 1 → 1, preexistente.
+  RPC clínica SECURITY DEFINER autenticada: 1 → 1, preexistente.
+  Policies permisivas múltiples: 2 → 2, preexistentes.
+  Tablas visibles en GraphQL autenticado: 25 → 25, preexistentes.
+  RLS sin policies: 2 → 2, informativo preexistente, sin abrir accesos.
+  FK sin índice: 19 → 19, informativo preexistente.
+  Índices sin uso: 68 → 72, informativo; cuatro índices de soporte nuevos aún
+  no usados. Los ocho índices de la migración son válidos; cuatro son únicos.
+Nuevas advertencias de seguridad: ninguna. No se cambiaron configuraciones
+ajenas a este paquete para ocultar hallazgos anteriores.
+
+23. GIT STATUS
+Árbol con cambios locales y archivos nuevos sin commit; inventario al final.
+No se revierte el trabajo anterior. No hay cambios preparados en el índice.
+
+24. RAMA
+feature/consulta-expediente-cobro
+
+25. COMMIT ACTUAL
+c7c8ed50cdd6cc2cd4182bc1e9d08ba54982a57e
+
+26. PUSH
+NO. Ninguna escritura en origin ni companero durante este paquete.
+
+27. MERGE
+NO. Tampoco se creó commit ni se cambió de rama.
+
+28. PENDIENTES/LÍMITES
+Queda la prueba manual del usuario con Frontend/Backend locales y Supabase remoto.
+Las pruebas funcionales y de concurrencia automáticas utilizan PostgreSQL local;
+los recorridos de navegador utilizan API/Auth simulados sin tráfico remoto.
+La validación remota es estructural/de lectura y preservación, sin simular clínica.
+Se conservan los hallazgos preexistentes de Advisors y los cuatro nuevos avisos
+informativos de índices sin uso. No se introducen conversiones comerciales
+automáticas de dosis/unidad ni recetas externas.
+Hosting, CI/CD y merge permanecen fuera del alcance.
+
+EVIDENCIAS LOCALES TEMPORALES
+SQL/concurrencia final: vettrack-commerce-evidence-as2sEu,
+vettrack-flow-evidence-IPPAbN. Las nueve regresiones repetidas después de la
+migración incremental pasaron sobre el esquema final, incluida inventory.sql
+con una venta histórica preparada cobrada e idempotente desde Punto de Venta.
+PDF v6: vettrack-commerce-pdfs-vhpT8h.
+PDF v5: vettrack-flow-pdfs-lJjtYM.
+UI nueva final: vettrack-commerce-browser-K3YAwO.
+UI global: vettrack-ui-recovery-JkY8ea.
+UI Fase 9: vettrack-phase9-browser-4Dtq9l.
+Ubicación: %TEMP%, sin secretos ni información clínica real.
+
+INVENTARIO COMPLETO DE ARCHIVOS LOCALES (incluye trabajo anterior)
+
+37 archivos modificados + 39 nuevos, 0 preparados en el indice.
+ M backend/controllers/clinical.controller.js
+ M backend/controllers/files.controller.js
+ M backend/controllers/final-operations.controller.js
+ M backend/controllers/inventory.controller.js
+ M backend/index.js
+ M backend/routes/clinical.routes.js
+ M backend/routes/final-operations.routes.js
+ M backend/services/clinical-pdf.js
+ M backend/services/report-catalog.js
+ M backend/services/reports.js
+ M backend/tests/clinical.test.js
+ M backend/tests/final-operations.test.js
+ M backend/tests/inventory.test.js
+ M backend/tests/platform-files.test.js
+ M frontend/package.json
+ M frontend/src/App.tsx
+ M frontend/src/components/StatusBadge.tsx
+ M frontend/src/design-system.css
+ M frontend/src/lib/clinical.ts
+ M frontend/src/lib/files.ts
+ M frontend/src/lib/final-operations.ts
+ M frontend/src/lib/inventory.ts
+ M frontend/src/pages/Clinica.tsx
+ M frontend/src/pages/Expediente.tsx
+ M frontend/src/pages/FinalOperations.tsx
+ M frontend/src/pages/Inventario.tsx
+ M frontend/src/pages/OrdenesRecepcion.tsx
+ M frontend/src/pages/Usuarios.tsx
+ M frontend/tests/clinical-ui.cjs
+ M frontend/tests/final-ux-ui.cjs
+ M frontend/tests/fixtures/platform-browser.cjs
+ M frontend/tests/global-ui.cjs
+ M frontend/tests/inventory-ui.cjs
+ M frontend/tests/platform-ui.cjs
+ M supabase/tests/inventory.sql
+ M supabase/tests/single_consultation_note.sql
+ M supabase/tests/users_roles_permissions.sql
+?? backend/controllers/clinical-flow.controller.js
+?? backend/controllers/commerce.controller.js
+?? backend/routes/commerce.routes.js
+?? backend/scripts/validate-clinical-commerce-pdfs.cjs
+?? backend/scripts/validate-clinical-flow-pdfs.cjs
+?? backend/services/clinical-pdf-v5.js
+?? backend/services/clinical-pdf-v6.js
+?? backend/services/consultation-note-v5.js
+?? backend/services/consultation-note-v6.js
+?? backend/services/payment-receipt.js
+?? backend/tests/clinical-pdf-v5.test.js
+?? backend/tests/clinical-pdf-v6.test.js
+?? backend/tests/commerce.test.js
+?? docs/20261204032726_clinical_flow_prevention_billing.final.sql.txt
+?? docs/20261204032726_clinical_flow_prevention_billing.sql.txt
+?? docs/AUDITORIA_PRE_DESPLIEGUE_FLUJO_CLINICO.txt
+?? docs/CONTEXTO_VETTRACK_PARA_CHATGPT.txt
+?? docs/CORRECCIONES_D1_D2_D3_D4_D7_FLUJO_CLINICO.txt
+?? docs/VALIDACION_FINAL_PRE_DESPLIEGUE_FLUJO_CLINICO.txt
+?? docs/VALIDACION_FLUJO_CLINICO_COBRO.txt
+?? docs/VALIDACION_MEJORAS_CLINICAS_INVENTARIO_VENTAS.txt
+?? docs/VALIDACION_POST_DESPLIEGUE_FLUJO_CLINICO.txt
+?? frontend/src/components/CashFields.tsx
+?? frontend/src/components/ClinicalFlowEditor.tsx
+?? frontend/src/components/OrderProducts.tsx
+?? frontend/src/lib/cash.ts
+?? frontend/src/lib/commerce.ts
+?? frontend/src/pages/Ventas.tsx
+?? frontend/tests/clinical-commerce-ui.cjs
+?? frontend/tests/clinical-flow-ui.cjs
+?? frontend/tests/fixtures/clinical-flow-browser.cjs
+?? frontend/tests/fixtures/commerce-browser.cjs
+?? supabase/migrations/20261204032726_clinical_flow_prevention_billing.sql
+?? supabase/migrations/20261206050125_clinical_experience_point_of_sale.sql
+?? supabase/tests/clinical_commerce.sql
+?? supabase/tests/clinical_flow.sql
+?? supabase/tests/clinical_flow_corrections.sql
+?? supabase/tests/fixtures/clinical_flow_setup.sql
+?? supabase/tests/run-clinical-flow-local.cjs

@@ -48,6 +48,8 @@ const comprobarBD = (resultado, mensaje = 'No se pudo completar la operación de
   if (!resultado.error) return resultado.data
   const estados = { '42501': 403, P0002: 404, '23514': 409, '22023': 400, '23505': 409, '22P02': 400 }
   const status = estados[resultado.error.code] || 502
+  const safeMessages = ['La clínica debe conservar al menos un administrador capaz de gestionar usuarios y permisos.', 'Solo el administrador principal puede administrar esta cuenta.']
+  if (['23514','42501'].includes(resultado.error.code) && safeMessages.includes(resultado.error.message)) fallar(status, resultado.error.message)
   const mensajes = {
     400: 'Los datos enviados no son válidos',
     403: 'No tienes permiso para realizar esta operación',

@@ -1,0 +1,401 @@
+VETTRACK — PERMISOS, PUNTO DE VENTA Y CICLO DE PRODUCTOS
+Fecha: 6 de diciembre de 2026, America/Tijuana.
+Entorno: frontend local + backend local + Supabase remoto existente.
+Rama: feature/consulta-expediente-cobro
+Commit conservado: c7c8ed50cdd6cc2cd4182bc1e9d08ba54982a57e
+Commit nuevo: NO. Push: NO. Merge: NO. Escrituras en companero: CERO.
+
+ENTREGA 1 — PERMISOS Y VENTAS
+
+1. Causa exacta del bloqueo del Administrador:
+La validación de cantidades del backend consultaba directamente
+producto(id_producto,unidad) con el cliente JWT del usuario. Esa tabla tiene
+SELECT revocado para authenticated. PostgreSQL respondía 42501 y la API lo
+traducía al mensaje genérico de falta de permiso. Los defaults de venta/cobro
+del Administrador sí estaban presentes; no había overrides de admin causantes.
+Se sustituyó esa lectura por vettrack_comercio('catalogo',{}), ya protegido
+por Tenant y permiso. No se abrió SELECT ni se utilizó service_role para vender.
+
+2. Permisos exactos de Punto de Venta:
+- Ver pantalla/carrito: rol admin o recepcionista + inventario.ver +
+  inventario.vender. El carrito local no modifica stock ni cobra.
+- Consultar métodos/configuración: además pagos.ver.
+- Confirmar venta y registrar pago: inventario.ver + inventario.vender +
+  pagos.ver + pagos.crear, y rol admin o recepcionista.
+- Entregar una receta interna: además inventario.entregar +
+  orden_recepcion.ver + orden_recepcion.procesar.
+- Productos adicionales de orden: inventario.ver + inventario.vender +
+  orden_recepcion.ver + orden_recepcion.procesar + pagos.ver; el cobro final
+  conserva sus propios guards.
+- Exportar ventas: reportes.exportar y permisos de lectura del reporte
+  (inventario.ver, inventario.vender, pagos.ver), con rol administrativo.
+- venta_libre.ver/preparar conservan el flujo histórico de ventas preparadas;
+  no se exigen accidentalmente para la venta independiente nueva.
+
+3. Defaults finales, sin alterar el catálogo ni los roles existentes:
+Administrador: 83 permisos; vende, cobra, entrega y administra inventario.
+Recepcionista: 25 permisos; vende, cobra, entrega autorizada y opera órdenes.
+Médico: 36 permisos; conserva clínica y uso clínico, sin venta/cobro por defecto.
+Recepcionista y Médico no reciben edición/retiro/eliminación por defecto.
+La barrera de caja continúa exigiendo rol administrativo aunque se conceda
+aisladamente un permiso de venta a un Médico.
+
+4. Overrides:
+El efectivo es usuario_permiso.permitido cuando existe; en otro caso se hereda
+rol_permiso. Ahora esto también aplica a admin. false niega, true permite según
+los guards adicionales y null elimina el override. Restaurar recupera defaults.
+Editar un admin ya no borra silenciosamente sus denegaciones individuales.
+
+5. Administración de permisos:
+Frontend, backend y SQL requieren rol admin y usuarios.permisos efectivo.
+La clave usuarios.permisos se excluye del efectivo de Médico/Recepcionista
+incluso si fue insertada accidentalmente como true. Las llamadas directas se
+rechazan. Auth Admin permanece limitado a backend y a las operaciones existentes.
+
+6. Administrador principal:
+La arquitectura anterior protegía al último admin activo, sin metadato de owner.
+Se añadió veterinaria.id_admin_principal con FK compuesta al perfil del mismo
+Tenant. Se inicializa con el primer admin activo y funcional según antigüedad
+registrada, con desempate estable. No es un rol nuevo ni usa user_metadata.
+En remoto hay ocho clínicas con un admin funcional cada una y una sin admin;
+se protegieron esas ocho cuentas existentes sin cambiar sus roles ni permisos.
+
+7. Administrador secundario:
+Puede operar y gestionar cuentas autorizadas del Tenant según sus efectivos.
+No puede editar permisos, degradar, desactivar, cambiar contraseña ni modificar
+la cuenta principal. El backend autoriza el objetivo mediante RPC antes de
+acceder a Auth Admin; SQL también protege cambios directos de rol/estado.
+
+8. Último administrador funcional:
+Debe quedar al menos un admin activo con Auth no bloqueado/eliminado y con
+usuarios.ver, usuarios.crear, usuarios.editar, usuarios.desactivar y
+usuarios.permisos. Si una operación deja cero, falla con 23514 y mensaje claro.
+La edición propia de permisos no críticos está permitida.
+Si el principal se retira una capacidad crítica y otro admin conserva las
+cinco, la protección principal se transfiere atómicamente a ese admin funcional.
+Restaurar la cuenta anterior no le devuelve la protección automáticamente.
+Se conserva también la prohibición anterior de degradarse/desactivarse a sí mismo.
+Los cambios se serializan por clínica y tienen verificación diferida al commit.
+
+9. UI Usuarios → Permisos:
+Permisos propios de admin y de secundarios editables; etiqueta Administrador
+principal; acciones protegidas en su fila; etiquetas funcionales de inventario
+y ventas; herencia/restauración conservadas; mensaje sobre protección de gestión.
+Si falla la carga del gobierno de usuarios, no habilita administrar otros admins.
+
+10. Frontend:
+Conserva guards efectivos, diseño y tres roles de clínica; incorpora protección
+del principal y el catálogo simplificado descrito en la segunda entrega.
+No incorpora claves privilegiadas ni modifica Superadmin.
+
+11. Backend/RPC:
+Lectura de unidades por catálogo autorizado; GET /api/usuarios/gobierno;
+barrera de rol para administrar permisos; overrides admin efectivos; mensajes
+seguros de principal/último funcional; ciclo de producto con auditoría existente.
+
+12. Archivos de esta corrección: véase el inventario de archivos al final.
+
+13. Migración incremental nueva:
+supabase/migrations/20261206230357_user_governance_inventory_lifecycle.sql
+Aplicada por el mecanismo de migraciones de Supabase, una sola vez.
+Nombre registrado: user_governance_inventory_lifecycle
+Versión remota registrada por MCP: 20261206232858
+SHA256 local: 31803ea63d4e037bb94d9690c32270fb75a930b5c6c565588b58da140c8262e0
+MD5 del SQL normalizando CRLF y espacios exteriores, igual local/remoto:
+8f4a47d65f5ea5482b584f05c653e010
+No se modificaron las tres migraciones anteriores ya aplicadas.
+
+14. Pruebas: véase la evidencia de validación al final.
+15. git diff --check: PASS; Git avisa conversión futura LF/CRLF en archivos
+existentes, sin errores de whitespace.
+
+16. Supabase:
+yugbrcyrztwksiewzuvy, VetTrack, ACTIVE_HEALTHY, PostgreSQL 17.
+Nueva FK, columna, dos índices, tres triggers y RPC instalados/verificados.
+49 tablas públicas mantienen RLS. Huellas de policies y grants de tablas iguales.
+Helpers nuevos no invocables por anon; helpers internos revocados a authenticated.
+Solo se expone el dispatcher protegido y el contexto de gobierno autorizado.
+SELECT sobre producto y UPDATE sobre id_admin_principal siguen revocados.
+Los ocho admins activos conservaron 83 permisos efectivos.
+Las huellas de las 49 tablas públicas no cambiaron, excluyendo exclusivamente
+id_admin_principal y actualizado_en de veterinaria para comparar el dato previo.
+También se comparó auth.users: igual. No hubo pacientes/consultas/pagos/productos
+ficticios remotos, ni pruebas remotas con actividad clínica.
+
+17. git status: cambios locales sin stage; se conservó el trabajo previo.
+Antes de esta tarea: 41 archivos versionados modificados + 46 sin seguimiento.
+Al terminar, incluyendo este informe: 46 modificados + 52 sin seguimiento.
+La lista completa se adjunta al final para distinguir trabajo acumulado.
+18. Rama: feature/consulta-expediente-cobro.
+19. Commit: c7c8ed50cdd6cc2cd4182bc1e9d08ba54982a57e.
+20. Push: NO.
+21. Merge: NO.
+22. Limitaciones reales:
+La prueba manual final con cuentas reales corresponde al usuario en su entorno
+local. Los bloqueos y ventas de prueba se validaron con PostgreSQL desechable,
+HTTP mockeado y navegador local; no se simularon en la base remota.
+La clínica sin administrador sigue sin cuenta principal: no se inventó una.
+Advisors conserva hallazgos anteriores y un aviso informativo nuevo de índice
+recién creado sin uso; véase el detalle abajo. No se desplegó hosting ni CI/CD.
+
+ENTREGA 2 — INVENTARIO
+
+1. Catálogo simplificado:
+Producto, Tipo, SKU, Disponible, Unidad, Stock mínimo, Precio de venta, Estado
+y Acciones. Se muestra la cantidad utilizable, sin repetir físico y causas largas.
+2. Físico, disponible, motivo de indisponibilidad y trazabilidad de retiro se
+consultan en Stock/lotes o Ver lotes; los lotes conservan caducidad y procedencia.
+3. Alertas compactas: Stock bajo, N lotes caducados y N lotes próximos a caducar.
+No se etiqueta todo el producto como Caducado porque tenga un lote caducado.
+Caducidades mantiene sus filtros y ventanas de vencimiento.
+4. Unidad representa cómo se cuenta/mide, no cuántas existencias hay.
+5. Selector de unidad/pieza, caja, costal, frasco, tableta, cápsula, dosis, ml,
+L, g, kg y Otra con texto personalizado obligatorio. Conserva unidades previas;
+un valor solo numérico como 50 continúa rechazado, con ayuda breve.
+6. Producto nuevo se crea con stock 0. El aviso indica registrar una compra
+recibida o un ajuste inicial; el formulario no captura stock inicial.
+7. Se agregan existencias mediante compra recibida o ajuste documentado.
+8. Ajustar inventario conserva tipo, cantidad, motivo, confirmación e idempotencia.
+El caso stock 0 + ajuste 50 = disponible 50 se probó; vender 5 deja 45.
+No se cambia FEFO ni las reglas de lotes o cantidades fraccionarias.
+9. Retirar producto pide motivo obligatorio, cambia activo=false y registra
+usuario real, fecha, producto y Tenant en auditoria_plataforma. No crea otro ledger.
+10. Si quedan existencias, avisa antes de retirar. Conserva el físico completo;
+disponible operativo queda 0 mientras esté retirado. No genera salidas ni cero
+artificial. Reactivar exige permiso, motivo y una nueva clave de operación.
+11. Eliminar definitivamente es una acción separada para productos inactivos.
+Solo procede con stock 0 y ninguna referencia/historial. Reintentar el mismo
+pedido devuelve el resultado previo incluso si el producto ya fue eliminado.
+12. Bloquean eliminación: stock, todas las FK reales hacia producto (incluyendo
+receta legacy ON DELETE SET NULL, receta_detalle, compras, ventas, movimientos,
+lotes, vacunas y desparasitación), y referencias UUID en snapshots de documento
+clínico, orden o pago. Nuevas FK futuras se comprueban automáticamente.
+Un producto usado con stock final 0 tampoco se puede eliminar.
+13. Retirados no aparecen en búsqueda de POS y la API/RPC rechaza nuevas ventas.
+Un carrito abierto antes del retiro se vuelve a validar al confirmar.
+14. No se ofrecen para nuevo uso clínico; el guard de consumo rechaza inactivos.
+Las recetas y usos anteriores se mantienen.
+15. Snapshots, movimientos, lotes, compras, ventas, consultas y reportes históricos
+permanecen; retirar no filtra las ventas antiguas de los reportes.
+16. Permisos: inventario.ver para lectura; inventario.crear para alta;
+inventario.editar para edición/retiro/reactivación; inventario.administrar para
+eliminación definitiva. Médico/Recepcionista no los obtienen por defecto.
+Las delegaciones válidas respetan usuario_permiso y los guards existentes.
+17. Archivos: inventario al final.
+18. Migración: la misma incremental de la entrega 1, ya aplicada y verificada.
+19. Pruebas: evidencia abajo.
+20. diff-check: PASS.
+21. Supabase: instalado y verificado sin actividad clínica de prueba remota.
+22. git status: cambios locales sin commit, con trabajo acumulado conservado.
+23. Rama: feature/consulta-expediente-cobro.
+24. Commit: c7c8ed50cdd6cc2cd4182bc1e9d08ba54982a57e.
+25. Push: NO.
+26. Merge: NO.
+27. Pendientes: validación manual del usuario y hallazgos previos de Advisors.
+No se ha agregado una pantalla nueva para transferir manualmente el principal;
+la transición por pérdida voluntaria de capacidad está protegida en SQL.
+
+ARCHIVOS CAMBIADOS EN ESTA CORRECCIÓN
+
+backend/controllers/commerce.controller.js
+backend/controllers/inventory.controller.js
+backend/controllers/usuarios.controller.js
+backend/controllers/usuarios.shared.js
+backend/routes/usuarios.routes.js
+backend/tests/commerce.test.js
+backend/tests/inventory.test.js
+backend/tests/usuarios.test.js
+frontend/package.json
+frontend/src/components/InventoryProducts.tsx (nuevo)
+frontend/src/components/StockBalance.tsx
+frontend/src/design-system.css
+frontend/src/lib/inventory.ts
+frontend/src/pages/Inventario.tsx
+frontend/src/pages/Usuarios.tsx
+frontend/tests/final-ux-ui.cjs
+frontend/tests/fixtures/commerce-browser.cjs
+frontend/tests/fixtures/governance-browser.cjs (nuevo)
+frontend/tests/fixtures/platform-browser.cjs
+frontend/tests/inventory-ui.cjs
+frontend/tests/stock-sales-ui.cjs
+frontend/tests/user-inventory-ui.cjs (nuevo)
+supabase/migrations/20261206230357_user_governance_inventory_lifecycle.sql (nuevo)
+supabase/tests/phase9_reports.sql
+supabase/tests/run-clinical-flow-local.cjs
+supabase/tests/user_governance_inventory_lifecycle.sql (nuevo)
+supabase/tests/users_roles_permissions.sql
+docs/VALIDACION_PERMISOS_Y_CICLO_INVENTARIO.txt (este informe)
+
+EVIDENCIA DE VALIDACIÓN
+
+Backend: npm.cmd test — 359/359 PASS, 0 fallos, 0 omitidos.
+Incluye venta admin/recepción, roles, overrides, rechazo sin permisos,
+SELECT producto revocado, permisos legacy innecesarios, autorización antes de
+Auth Admin, retiro/reactivación/eliminación, cantidades y reportes.
+Frontend lint: npm.cmd run lint — PASS.
+Frontend build: npm.cmd run build — PASS.
+Frontend UI: npm.cmd run test:ui — PASS, las 10 suites completas.
+SQL: node supabase/tests/run-clinical-flow-local.cjs --governance —
+PASS.
+Las 15 suites únicas y las pruebas específicas pasaron en la ejecución final
+consolidada del esquema completo, incluyendo las nuevas carreras.
+Cada suite transaccional conserva BEGIN/ROLLBACK. Solo las carreras persisten
+fixtures sintéticos en un PostgreSQL temporal local que se elimina al terminar.
+
+Suites SQL:
+clinical.sql; final_operations.sql; platform_support_branding.sql;
+phase9_reports.sql; single_consultation_note.sql; users_roles_permissions.sql;
+tenant_isolation.sql; clinic_operations_remote.sql; inventory_lots.sql;
+inventory.sql; clinical_flow.sql; clinical_flow_corrections.sql;
+stock_sales_reporting.sql; clinical_commerce.sql;
+user_governance_inventory_lifecycle.sql.
+
+Concurrencia: entrega vs no entrega; resolución vs cobro; reintentos de cobro;
+uso preventivo; reapertura vs entrega; POS duplicado; última existencia; receta
+vs orden; retiro duplicado; retiro vs venta; dos admins negándose un permiso
+crítico. Sin sobreventa, cobro duplicado, pérdida del último admin ni deadlocks.
+Compatibilidad: snapshots v4/v5 congelados, lectura/edición legacy y PDFs en
+backend; no se modifican documentos históricos por las nuevas migraciones.
+La nueva suite añade stock retirado visible, precio/ventas históricas,
+eliminación bloqueada con receta legacy y con stock final 0, y admin bloqueado
+en Auth no contado como fallback.
+
+Evidencia local de la ejecución final:
+- SQL/PDF snapshots: C:\Users\guerr\AppData\Local\Temp\vettrack-commerce-evidence-wuau8t
+- Flujo SQL: C:\Users\guerr\AppData\Local\Temp\vettrack-flow-evidence-dwzEKR
+- Nueva UI: C:\Users\guerr\AppData\Local\Temp\vettrack-user-inventory-browser-VOdArv
+- Stock/ventas UI: C:\Users\guerr\AppData\Local\Temp\vettrack-stock-sales-browser-b6zrgQ
+Son artefactos temporales locales, sin credenciales ni conexión a Supabase real.
+
+ADVISORS REMOTOS — SEGURIDAD, PERFORMANCE Y HEALTH COMPLETOS
+
+Sin advertencias nuevas de seguridad ni nuevos hallazgos críticos.
+Preexistentes, con el mismo conteo antes/después:
+- Password protection deshabilitada: 1.
+  https://supabase.com/docs/guides/auth/password-security#password-strength-and-leaked-password-protection
+- RPC público SECURITY DEFINER existente: 1.
+  https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable
+- Policies permisivas múltiples: 2.
+  https://supabase.com/docs/guides/database/database-linter?lint=0006_multiple_permissive_policies
+- Tablas expuestas mediante GraphQL autenticado: 25.
+  https://supabase.com/docs/guides/database/database-linter?lint=0027_pg_graphql_authenticated_table_exposed
+- RLS sin policies: 2; FK sin índice: 19.
+  https://supabase.com/docs/guides/database/database-linter?lint=0008_rls_enabled_no_policy
+  https://supabase.com/docs/guides/database/database-linter?lint=0001_unindexed_foreign_keys
+- Índices sin uso: 72 antes, 73 después. El nuevo índice no único
+  veterinaria_principal_tenant_idx está recién creado y registra idx_scan=0;
+  se mantiene porque cubre la nueva FK compuesta. El índice único de
+  idempotencia también comienza sin uso remoto, sin actividad ficticia para
+  alterar estadísticas. Es un hallazgo informativo de rendimiento.
+  https://supabase.com/docs/guides/database/database-linter?lint=0005_unused_index
+
+CONTEOS REMOTOS RELEVANTES ANTES / DESPUÉS (IGUALES)
+
+perfilusuario 13/13; dueno 15/15; mascota 10/10; cita 16/16;
+consulta 14/14; documento_clinico 33/33; producto 7/7;
+movimiento_inventario 12/12; lote_inventario 8/8; pago 6/6;
+orden_recepcion 12/12; auditoria_plataforma 7/7;
+permiso 83/83; rol_permiso 144/144; usuario_permiso 2/2;
+veterinaria 9/9; experto 0/0.
+No se generó auditoría con un actor ficticio durante la inicialización.
+
+GIT STATUS COMPLETO AL FINAL
+
+ M backend/controllers/clinical.controller.js
+ M backend/controllers/files.controller.js
+ M backend/controllers/final-operations.controller.js
+ M backend/controllers/inventory.controller.js
+ M backend/controllers/usuarios.controller.js
+ M backend/controllers/usuarios.shared.js
+ M backend/index.js
+ M backend/routes/clinical.routes.js
+ M backend/routes/final-operations.routes.js
+ M backend/routes/reports.routes.js
+ M backend/routes/usuarios.routes.js
+ M backend/services/clinical-pdf.js
+ M backend/services/report-catalog.js
+ M backend/services/report-presentation.js
+ M backend/services/reports.js
+ M backend/tests/clinical.test.js
+ M backend/tests/final-operations.test.js
+ M backend/tests/inventory.test.js
+ M backend/tests/platform-files.test.js
+ M backend/tests/reports-http.test.js
+ M backend/tests/usuarios.test.js
+ M frontend/package.json
+ M frontend/src/App.tsx
+ M frontend/src/components/StatusBadge.tsx
+ M frontend/src/design-system.css
+ M frontend/src/lib/clinical.ts
+ M frontend/src/lib/files.ts
+ M frontend/src/lib/final-operations.ts
+ M frontend/src/lib/inventory.ts
+ M frontend/src/pages/Clinica.tsx
+ M frontend/src/pages/Expediente.tsx
+ M frontend/src/pages/FinalOperations.tsx
+ M frontend/src/pages/Inventario.tsx
+ M frontend/src/pages/OrdenesRecepcion.tsx
+ M frontend/src/pages/ReportCenter.tsx
+ M frontend/src/pages/Usuarios.tsx
+ M frontend/tests/clinical-ui.cjs
+ M frontend/tests/final-ux-ui.cjs
+ M frontend/tests/fixtures/platform-browser.cjs
+ M frontend/tests/global-ui.cjs
+ M frontend/tests/inventory-ui.cjs
+ M frontend/tests/platform-ui.cjs
+ M supabase/tests/inventory.sql
+ M supabase/tests/phase9_reports.sql
+ M supabase/tests/single_consultation_note.sql
+ M supabase/tests/users_roles_permissions.sql
+?? backend/controllers/clinical-flow.controller.js
+?? backend/controllers/commerce.controller.js
+?? backend/routes/commerce.routes.js
+?? backend/scripts/validate-clinical-commerce-pdfs.cjs
+?? backend/scripts/validate-clinical-flow-pdfs.cjs
+?? backend/services/clinical-pdf-v5.js
+?? backend/services/clinical-pdf-v6.js
+?? backend/services/consultation-note-v5.js
+?? backend/services/consultation-note-v6.js
+?? backend/services/payment-receipt.js
+?? backend/services/product-quantity.js
+?? backend/tests/clinical-pdf-v5.test.js
+?? backend/tests/clinical-pdf-v6.test.js
+?? backend/tests/commerce.test.js
+?? docs/20261204032726_clinical_flow_prevention_billing.final.sql.txt
+?? docs/20261204032726_clinical_flow_prevention_billing.sql.txt
+?? docs/AUDITORIA_PRE_DESPLIEGUE_FLUJO_CLINICO.txt
+?? docs/CONTEXTO_VETTRACK_PARA_CHATGPT.txt
+?? docs/CORRECCIONES_D1_D2_D3_D4_D7_FLUJO_CLINICO.txt
+?? docs/CORRECCIONES_STOCK_VENTAS_REPORTES.txt
+?? docs/VALIDACION_FINAL_PRE_DESPLIEGUE_FLUJO_CLINICO.txt
+?? docs/VALIDACION_FLUJO_CLINICO_COBRO.txt
+?? docs/VALIDACION_MEJORAS_CLINICAS_INVENTARIO_VENTAS.txt
+?? docs/VALIDACION_PERMISOS_Y_CICLO_INVENTARIO.txt
+?? docs/VALIDACION_POST_DESPLIEGUE_FLUJO_CLINICO.txt
+?? frontend/src/components/CashFields.tsx
+?? frontend/src/components/ClinicalFlowEditor.tsx
+?? frontend/src/components/InventoryProducts.tsx
+?? frontend/src/components/OrderProducts.tsx
+?? frontend/src/components/StockBalance.tsx
+?? frontend/src/lib/cash.ts
+?? frontend/src/lib/commerce.ts
+?? frontend/src/lib/product-quantity.ts
+?? frontend/src/pages/Ventas.tsx
+?? frontend/tests/clinical-commerce-ui.cjs
+?? frontend/tests/clinical-flow-ui.cjs
+?? frontend/tests/fixtures/clinical-flow-browser.cjs
+?? frontend/tests/fixtures/commerce-browser.cjs
+?? frontend/tests/fixtures/governance-browser.cjs
+?? frontend/tests/stock-sales-ui.cjs
+?? frontend/tests/user-inventory-ui.cjs
+?? supabase/migrations/20261204032726_clinical_flow_prevention_billing.sql
+?? supabase/migrations/20261206050125_clinical_experience_point_of_sale.sql
+?? supabase/migrations/20261206192208_inventory_sales_reporting_corrections.sql
+?? supabase/migrations/20261206230357_user_governance_inventory_lifecycle.sql
+?? supabase/tests/clinical_commerce.sql
+?? supabase/tests/clinical_flow.sql
+?? supabase/tests/clinical_flow_corrections.sql
+?? supabase/tests/fixtures/clinical_flow_setup.sql
+?? supabase/tests/run-clinical-flow-local.cjs
+?? supabase/tests/stock_sales_reporting.sql
+?? supabase/tests/user_governance_inventory_lifecycle.sql

@@ -1,0 +1,1567 @@
+CONTEXTO ACTUAL DE VETTRACK PARA CHATGPT WEB
+Fecha de corte: 3 de diciembre de 2026. Zona de trabajo: America/Tijuana.
+Documento funcional y técnico para continuar el proyecto sin perder su contexto.
+
+INSTRUCCIÓN INICIAL PARA CHATGPT
+Lee este documento completo como contexto del proyecto. Explica tus propuestas de
+acuerdo con la implementación descrita, distinguiendo hechos, pendientes y propuestas.
+No supongas que tienes acceso al repositorio, a Supabase, a los .env o a esta conversación.
+Si necesitas confirmar código posterior a este corte, solicita el archivo o el diff
+correspondiente. No describas una funcionalidad propuesta como si ya estuviera hecha.
+Este contexto no autoriza por sí mismo cambios en producción, migraciones ni publicaciones.
+
+1. QUÉ ES VETTRACK
+
+VetTrack es una aplicación web de gestión para múltiples clínicas veterinarias.
+Cada clínica es un Tenant independiente. Permite gestionar propietarios, pacientes,
+personal, agenda médica, consultas, expediente, documentos, inventario, proveedores,
+compras, entregas, pagos, reportes y soporte.
+
+Hay dos ámbitos separados:
+- Clínica: administradores, recepcionistas y médicos de una veterinaria.
+- Plataforma: Superadmin, que administra clínicas y soporte global.
+
+La separación entre clínicas es una regla de seguridad, no solo un filtro visual.
+VetTrack no es actualmente una plataforma de citas públicas para propietarios ni
+una aplicación de adopciones. Tampoco debe suponerse que tiene facturación fiscal,
+pagos en línea, aseguradoras, contabilidad completa, notificaciones automáticas,
+recordatorios WhatsApp/correo, telemedicina o portal de pacientes: esas funciones
+no están acreditadas por este código.
+
+Los nombres visibles y los nombres de base de datos a veces difieren:
+- Propietario o cliente humano = tabla dueno.
+- Paciente o mascota = tabla mascota.
+- Médico = perfilusuario con rol medico; NO tabla experto.
+- Clínica, veterinaria o Tenant = tabla veterinaria.
+- Inicio = pantalla cuya ruta interna sigue siendo /dashboard.
+
+2. ESTADO REAL DEL CÓDIGO Y DE SUPABASE
+
+Repositorio autorizado: https://github.com/Vector3232/VetTrack.git
+Directorio habitual: C:\Proyectos\VetTrack
+Proyecto Supabase: yugbrcyrztwksiewzuvy
+El identificador del proyecto no es una contraseña ni una API key.
+
+Rama abierta al preparar este documento:
+feature/fase-9-reportes-pdfs-legibilidad
+Commit: c7c8ed50cdd6cc2cd4182bc1e9d08ba54982a57e
+Mensaje: Completa Fase 9: reportes, Excel y Nota de Consulta v4.
+
+main y origin/main siguen en:
+1a22a7d05c1da800e53d95eb1e2a5de961437dbc
+La Fase 8 está en el historial de la rama Fase 9, pero esas fases no están
+integradas en main al corte de esta documentación.
+
+Por tanto, "lo que hay en main", "lo que hay en la rama Fase 9",
+"lo aplicado en Supabase" y "lo que está ejecutándose en un servidor" NO son
+necesariamente la misma versión. No se certificó aquí un despliegue HTTP externo.
+
+Supabase se consultó en lectura y registra, entre otras, estas migraciones:
+- 20261201061840 reports_exports_clinical_documents.
+- 20261202030204 single_consultation_note.
+- 20261202031931 fix_note_style_patient_owner_tenant_join.
+
+Los archivos locales principales de Fase 9 se llaman:
+- supabase/migrations/20261130090925_reports_exports_clinical_documents.sql
+- supabase/migrations/20261201090000_single_consultation_note.sql
+
+Los timestamps locales y los registrados remotamente pueden diferir por el mecanismo
+de aplicación. El ajuste remoto posterior también debe considerarse al reconciliar
+historiales; no aparece como un tercer archivo de migración en esta rama.
+
+IMPORTANTE: algunos informes PHASE_9_* conservan estados antiguos como "no aplicada",
+"sin commit" o "SQL no ejecutado". Son informes históricos, no la verdad actual
+del repositorio ni del proyecto remoto. No se debe volver a aplicar una migración
+basándose únicamente en esas frases.
+
+Historia funcional resumida:
+- Fases iniciales: aislamiento, seguridad, propietarios y pacientes.
+- Fase 2: usuarios, roles, permisos y especialidades.
+- Fase 3: médicos, horarios, disponibilidad, servicios y citas.
+- Fase 4: consulta, expediente y documentos clínicos.
+- Fase 5: inventario, proveedores, compras, lotes y caducidades.
+- Fase 6: pagos, reportes iniciales, configuración y experiencia común.
+- Fase 7: Superadmin, soporte, archivos privados, branding y mejoras operativas.
+- Ajuste posterior: identidad de clínica movida del sidebar al header.
+- Fase 8: ajustes generales de interfaz, navegación e Inicio.
+- Fase 9: centro de reportes, Excel, legibilidad y Nota única v4.
+
+3. ARQUITECTURA Y TECNOLOGÍAS
+
+Frontend:
+- React 19, TypeScript y Vite 8.
+- Estilos CSS existentes, componentes compartidos y diseño responsive.
+- Supabase JS para Auth y sesión.
+- Navegación propia con hash y selección de componentes; no asumir React Router.
+- Ejemplo de URL: http://localhost:5173/#/citas
+
+Backend:
+- Node.js, Express 5.3.0 y CommonJS.
+- Entrada: backend/index.js.
+- PDFKit 0.20.2 para PDF.
+- ExcelJS 4.4.0 y JSZip 3.10.1 para XLSX y gráficas OOXML.
+- Supabase JS para acceder con JWT o ejecutar operaciones administrativas acotadas.
+- Variables de entorno y configuración CORS.
+
+Persistencia:
+- PostgreSQL administrado por Supabase.
+- Supabase Auth para identidad y contraseñas.
+- Storage privado para logos y adjuntos.
+- SQL, funciones/RPC, constraints, RLS e índices para reglas de negocio e integridad.
+
+Flujo habitual:
+Navegador React
+  -> sesión de Supabase Auth
+  -> petición HTTP al backend con Authorization: Bearer JWT
+  -> autenticación + validación de perfil, Tenant, rol y permiso
+  -> cliente Supabase con JWT del mismo usuario
+  -> tablas con RLS o RPC protegida
+  -> PostgreSQL aplica reglas y devuelve una proyección autorizada
+  -> backend devuelve JSON, PDF, XLSX o archivo privado
+  -> interfaz actualiza el módulo.
+
+RPC significa una función de PostgreSQL invocada desde la aplicación.
+RLS significa seguridad a nivel de filas.
+Snapshot significa una copia de datos congelada para una operación o documento.
+
+La lógica no vive únicamente en React o en Express. Parte sustancial está en SQL.
+Un cambio de comportamiento puede requerir revisar UI, controlador y RPC.
+
+4. AUTENTICACIÓN, TENANT Y PERMISOS
+
+Supabase Auth autentica la cuenta. auth.users guarda la identidad.
+perfilusuario guarda el perfil de clínica; su id referencia auth.users.id.
+
+Campos fundamentales del perfil:
+id, nombre, telefono, rol, activo, id_veterinaria y, cuando corresponde,
+cedula_profesional. El correo se gestiona en Auth, no debe tratarse como una
+contraseña o un campo libre que cambie identidad sin coordinación con Auth.
+
+Roles de clínica permitidos:
+- admin
+- recepcionista
+- medico
+
+Superadmin NO es un cuarto rol de perfilusuario. Su autorización depende de la
+marca booleana app_metadata.super_admin === true, validada del lado servidor.
+No usar user_metadata para conceder autoridad.
+
+Middleware habitual:
+- auth.js valida el Bearer token mediante Supabase Auth.
+- permissions.js carga el perfil, comprueba activo y pertenencia, obtiene
+  get_my_permissions y construye req.clinicAccess y req.supabase.
+- requirePermission / requireAnyPermission verifican la operación.
+- Los RPC vuelven a comprobar Tenant y permisos. Ocultar un botón no protege datos.
+
+Tablas de permisos:
+- permiso: catálogo de claves modulo.accion.
+- rol_permiso: defaults por rol.
+- usuario_permiso: excepciones individuales de permitir/denegar.
+- Una excepción nula puede retirar el override y volver al default del rol.
+
+Estado verificado del catálogo: 83 permisos.
+Defaults actuales: admin 83; medico 36; recepcionista 25.
+Fase 9 agregó reportes.exportar a admin. Las referencias antiguas a 82 permisos
+corresponden al estado anterior.
+
+El administrador conserva acceso administrativo amplio; los permisos personalizados
+no deben utilizarse para quitar las protecciones de último admin o convertir una
+cuenta global en usuario clínico. usuarios.permisos es una operación exclusiva
+de administrador; un permiso clínico delegado a recepción no la convierte en médico.
+
+Dos condiciones distintas:
+- perfilusuario.activo: habilita o inhabilita una cuenta.
+- veterinaria.estado: activo o suspendido para toda la clínica.
+
+Una cuenta inactiva no opera. Una clínica suspendida conserva datos y cuentas,
+pero pierde operaciones normales incluso con JWT emitidos anteriormente.
+Los perfiles activos de esa clínica conservan acceso al soporte.
+
+El Tenant se deriva del perfil y los guards; no se acepta arbitrariamente un
+id_veterinaria del formulario para elegir a qué clínica escribir.
+Las referencias cruzadas se validan con FKs compuestas, triggers y RPC según tabla.
+mascota no tiene una columna id_veterinaria propia: su Tenant se deriva de dueno.
+
+Clientes Supabase:
+- createUserClient(token): utiliza la clave pública/anon y el JWT del usuario;
+  respeta el alcance del usuario.
+- supabaseAdmin: utiliza service_role únicamente en backend para operaciones
+  específicas como Auth Admin o carga validada de bytes a Storage.
+No usar service_role como cliente normal de CRUD ni exponerlo en VITE_*.
+
+5. MAPA GENERAL DE RELACIONES
+
+veterinaria
+  -> muchos perfiles de usuario
+  -> propietarios, servicios, especialidades, horarios, citas y operación propia
+  -> inventario, proveedores, compras, pagos, soporte y archivos propios
+
+auth.users -> perfilusuario
+perfilusuario medico <-> especialidad mediante medico_especialidad
+servicio <-> especialidad mediante servicio_especialidad
+perfilusuario medico -> horario_medico y bloqueo_medico
+
+dueno -> 0..N mascota
+mascota -> N cita
+cita -> N cita_servicio -> servicio
+cita -> 0..1 consulta operativa
+
+consulta -> N diagnostico
+consulta -> N tratamiento
+consulta -> N vacunacion
+consulta -> N desparasitacion
+consulta -> N estudio_clinico
+consulta -> receta -> N receta_detalle
+consulta -> N documento_clinico por revisiones/tipos históricos
+consulta -> N orden_recepcion por revisiones
+consulta también se relaciona con movimientos de inventario y servicios de la cita.
+
+receta_detalle -> producto opcional
+proveedor -> N compra -> N compra_detalle -> producto
+compra_detalle -> N recepcion_compra_detalle -> lote_inventario
+producto -> N movimiento_inventario
+movimiento_inventario <-> lote_inventario mediante movimiento_lote
+venta_preparada -> N venta_preparada_detalle -> producto
+
+orden_recepcion -> pago operativo idempotente
+pago -> metododepago, cita, propietario, Tenant y usuario registrador
+
+ticket_soporte -> N ticket_respuesta
+archivo_clinica -> referencias desde logo, estudios, compras, tickets y respuestas.
+
+Esta representación muestra el flujo vigente, no elimina relaciones legacy.
+Por ejemplo, receta todavía conserva vínculos históricos con diagnostico/producto.
+No tratar esas columnas legacy como sustituto de receta_detalle.
+
+6. PROPIETARIOS Y PACIENTES
+
+Propietarios, tabla dueno:
+- Nombre y datos de contacto: teléfono, correo y dirección.
+- Fase 9 añade fecha_nacimiento y sexo opcionales.
+- Fecha de nacimiento válida y no futura; la edad se calcula, no se guarda.
+- No confundir sexo del propietario humano con sexo del paciente animal.
+- fecha_registro existente se conserva; no se reemplaza al editar.
+
+Pacientes, tabla mascota:
+- Propietario actual mediante id_dueno.
+- Nombre, especie, raza, sexo, fecha_nacimiento, peso_actual y observaciones.
+- registrado_en para nuevas altas; registros antiguos pueden tener fecha desconocida.
+- No inventar una fecha de alta a partir de la fecha de nacimiento.
+
+Un propietario puede existir sin pacientes y tener varios después.
+La relación se resuelve por mascota.id_dueno; no hay una tabla intermedia.
+
+La lista de propietarios muestra hasta dos nombres de pacientes y "+ N más".
+Ver abre el detalle con sus pacientes y acciones sujetas a permisos:
+Ver paciente, Editar paciente, Ver expediente y Registrar paciente.
+Registrar desde el propietario mantiene su selección y refresca la relación.
+La búsqueda puede encontrar propietarios por el prefijo del nombre de un paciente.
+Las proyecciones están paginadas y no deberían cargar todo el expediente para una lista.
+
+Historia de propietario:
+Una mascota puede cambiar de propietario. Una cita histórica puede conservar
+un id_dueno distinto al propietario actual de la mascota si ambos son del mismo
+Tenant. Eso no es por sí solo contaminación entre clínicas.
+No reescribir automáticamente propietario de citas antiguas.
+Para NUEVAS citas sí se exige que el propietario seleccionado sea el actual.
+La excepción histórica nunca permite referencias Cross-Tenant.
+
+7. USUARIOS, MÉDICOS Y ESPECIALIDADES
+
+Usuarios:
+- Crear, editar nombre/correo/teléfono/rol/estado.
+- Estado inicial Activo, con opción Inactivo.
+- Especialidades cuando el rol es médico.
+- Contraseña temporal, confirmación y cambio de contraseña.
+- Mínimo 8 caracteres con mayúscula, minúscula y número; símbolo opcional.
+- Ojos independientes y validación de coincidencia en formularios.
+- Un correo incompleto como lupe@veterinaria se rechaza.
+
+La tabla muestra Usuario, Correo, Rol, Estado, Especialidad, Creado,
+Último acceso y Acciones, según las proyecciones disponibles.
+last_sign_in_at se obtiene únicamente desde backend por Auth Admin después
+de autorizar usuarios.ver y el Tenant; no devolver metadata sensible de Auth.
+
+Acciones: Editar, Permisos, Cambiar contraseña, Desactivar o Reactivar.
+Hay protecciones para auto-desactivación, último administrador y cuentas globales.
+El cambio de estado sincroniza perfil y bloqueo/desbloqueo de Auth; existen
+respuestas de sincronización pendiente si una operación parcial no termina.
+La implementación usa una autorización temporal acotada del lado servidor para
+el cambio de estado; no debe sustituirse por editar activo libremente desde frontend.
+
+Médicos:
+Un médico es perfilusuario con rol medico. Puede tener múltiples especialidades.
+especialidad pertenece al Tenant; medico_especialidad es la relación N:M.
+La cédula es un dato profesional, no un rol ni una autorización global.
+
+Servicios:
+Nombre, descripción, costo/precio, duración en minutos, activo y especialidades
+sugeridas mediante servicio_especialidad.
+Las especialidades ayudan a encontrar médicos; NO bloquean la creación de una cita
+si el médico no tiene una especialidad sugerida por el servicio.
+
+8. HORARIOS, BLOQUEOS Y DISPONIBILIDAD
+
+horario_medico define los bloques semanales por médico, día y horario.
+bloqueo_medico define indisponibilidades por rango de tiempo y motivo.
+
+La disponibilidad cruza:
+- Médico activo y del Tenant.
+- Horario semanal.
+- Bloqueos.
+- Citas que ocupan tiempo.
+- Duración total de los servicios seleccionados.
+- Zona horaria America/Tijuana.
+
+La interfaz muestra duración legible en horas/minutos cuando corresponde;
+no asumir que un servicio dura menos de una hora.
+
+La excepción citas.forzar_horario permite una hora fuera del horario semanal
+cuando está autorizada. No permite ignorar bloqueos ni solapamientos con citas.
+Las comprobaciones definitivas están en el servidor/SQL para resistir concurrencia.
+
+9. CITAS
+
+Una cita relaciona paciente, propietario histórico, médico, Tenant y servicios.
+Contiene fecha_inicio, fecha_fin, motivo y estado.
+
+Estados:
+programada, confirmada, en_espera, en_consulta, completada, cancelada, no_asistio.
+
+Las nuevas citas nacen programadas. Iniciar atención y finalizar consulta realizan
+las transiciones clínicas; el editor de agenda no ofrece libremente todos los estados.
+
+Flujo:
+1) Seleccionar propietario.
+2) Seleccionar su paciente actual; hay altas rápidas si el usuario tiene permiso.
+3) Elegir uno o varios servicios.
+4) Elegir médico; especialidades son sugerencias.
+5) Consultar disponibilidad y seleccionar fecha/hora.
+6) Revisar resumen y guardar.
+
+cita_servicio es la relación vigente para múltiples servicios.
+cita.id_servicio permanece para compatibilidad histórica; no usarlo como si
+una cita moderna solo admitiera un servicio.
+
+precio_aplicado y duracion_aplicada se congelan en cita_servicio.
+Editar después el catálogo no debe recalcular lo ya aplicado.
+El servidor calcula esos snapshots; no confía en precios enviados por el cliente.
+
+Filtros rápidos:
+- Hoy: agenda de la fecha de trabajo.
+- Pendientes: estados todavía abiertos, incluyendo fechas anteriores.
+- Todas: consulta paginada.
+Se conservan filtros de fecha, médico, estado y búsqueda.
+
+Una cita atrasada no se elimina ni cancela automáticamente.
+
+10. CONSULTA Y EXPEDIENTE
+
+Una cita puede iniciar una consulta única; reintentar iniciar no debe duplicarla.
+La consulta guarda id_cita, id_mascota, id_dueno, id_medico, id_veterinaria,
+estado, revisión, fechas y contexto.
+
+El médico asignado, o un usuario clínico autorizado con consultas.tomar_ajenas,
+puede realizar las operaciones de escritura que correspondan.
+Recepción no obtiene acceso clínico detallado por tener un permiso aislado.
+Admin y médico también requieren permisos funcionales.
+
+Evaluación:
+motivo_consulta, anamnesis, exploracion_fisica, temperatura, frecuencias cardiaca
+y respiratoria, mucosas, TRC, peso, observaciones y pronóstico.
+El motivo es obligatorio para finalizar.
+Peso y otros decimales se conservan; no redondear indiscriminadamente a enteros.
+
+Registros:
+- Diagnósticos: múltiples, presuntivos o definitivos.
+- Tratamientos: descripción, indicaciones, duración y observaciones.
+- Vacunas: nombre, laboratorio, lote, aplicación y siguiente aplicación.
+- Desparasitación: producto, dosis, peso, fecha y próxima aplicación.
+- Estudios: tipo, nombre, fecha, resultado, observaciones y adjunto opcional.
+- Receta: encabezado e indicaciones generales con varias líneas de medicamentos.
+- Servicios adicionales: se agregan con precio/duración aplicados.
+
+Agregar un servicio a una atención iniciada no reprograma silenciosamente la agenda
+original. Cita y consulta tienen propósitos distintos: reservar tiempo y registrar atención.
+
+Receta:
+Cada receta_detalle contiene medicamento, principio activo, concentración,
+presentación, dosis, frecuencia, duración, vía, cantidad, clasificación, tiempo
+de retiro e indicaciones cuando correspondan.
+Puede vincularse a producto, pero no requiere que ese producto exista en inventario.
+La bandera entregar expresa una solicitud de entrega física; no realiza la salida.
+
+Hay DOS campos distintos de indicaciones generales:
+- consulta.indicaciones.
+- receta.indicaciones.
+No asumir que se sincronizan automáticamente.
+
+Próxima cita sugerida:
+No puede ser anterior a la fecha local de inicio de la consulta.
+Se valida en frontend, backend y SQL. No equivale a crear una nueva cita.
+No agregar restricciones médicas que el usuario no haya pedido.
+
+Expediente:
+Línea temporal por paciente, formada por consultas, diagnósticos, tratamientos,
+recetas, vacunas, desparasitación, estudios, servicios y datos históricos.
+No es simplemente una sola nota ni una tabla que se sobreescribe.
+Se pagina y cada tipo respeta permisos propios. Conservar historialmedico y
+registros legacy al ampliar el sistema.
+
+Consultas separa Citas de hoy, pendientes anteriores y próximas citas.
+Atrasada y En consulta tienen indicadores diferentes.
+
+11. FINALIZACIÓN, REAPERTURA Y PDF
+
+Estado habitual de consulta: en_curso o finalizada.
+Al finalizar:
+- Autoriza la operación y bloquea lo necesario.
+- Valida los datos de cierre aplicables.
+- Marca consulta finalizada y registra fecha_fin.
+- Marca cita completada.
+- Marca servicios pendientes como realizados.
+- Construye la orden administrativa de recepción.
+- Guarda snapshot documental por consulta/revisión.
+- El backend genera o verifica el PDF desde ese snapshot.
+
+Con la Fase 9 y su SQL vigente, el cierre futuro crea únicamente nota_consulta v4
+como snapshot imprimible. La orden interna de recepción sigue existiendo como entidad.
+No confundir "un PDF" con eliminar receta, tratamientos, estudios o historial.
+
+Un fallo de render no debe deshacer un cierre ya guardado ni generar documentos
+duplicados: se comunica pendiente y se reintenta la descarga protegida.
+Los reintentos de cierre son idempotentes.
+
+documento_clinico conserva tipo, revisión y contenido congelado.
+El dispatcher elige renderizadores legacy, v2, v3 o v4 según pdf_version.
+Descargar un documento histórico no debe reconstruirlo con datos actuales del catálogo.
+
+Nota v4:
+- Encabezado de clínica, logo del snapshot y datos de propietario/paciente.
+- Edad calculada con nacimiento congelado y fecha de consulta, no con fecha actual.
+- Motivo, observaciones registradas, signos vitales, diagnósticos, medicamentos
+  prescritos e indicaciones de consulta.
+- Fecha, nombre/cédula profesional disponible, espacio de firma y paginación.
+- No inventa firma, fecha de nacimiento, cédula ni contenido clínico.
+- Excluye del PDF ciertas secciones como anamnesis, exploración detallada, estudios,
+  adjuntos, próxima cita y bloques administrativos; permanecen en el expediente.
+
+En la UI Fase 9, Documentos muestra la Nota de la revisión actual.
+Ya no se muestra el botón PDF de la orden de recepción.
+Los tipos históricos siguen almacenados y sus endpoints conservan autorización.
+No prometer una pantalla de archivo documental histórico que no existe.
+
+Reapertura:
+Requiere consulta finalizada, permiso y motivo. Incrementa revisión, conserva
+snapshots anteriores y maneja las órdenes pendientes de la revisión anterior.
+No debe permitirse cuando contradice pagos, órdenes procesadas o entregas físicas
+ya consolidadas; revisar los guards del flujo de inventario/cierre vigente.
+
+Clasificación de medicamentos:
+El código conserva controles para I, II, III y no_clasificado.
+Estos son controles de software existentes, no una certificación legal del PDF.
+No inferir una clasificación a partir del nombre de un fármaco.
+Existe una incompatibilidad de transición descrita en la sección 23.
+
+12. ORDEN DE RECEPCIÓN, ENTREGA Y PAGO: SON COSAS DIFERENTES
+
+Flujo conceptual:
+Cita -> Consulta -> Finalización -> Orden interna
+                               -> Nota PDF
+
+Orden interna -> productos solicitados -> entrega física -> movimiento de stock
+Orden interna -> servicios + productos realmente entregados -> pago registrado
+
+Finalizar una consulta NO cobra dinero.
+Recetar un medicamento NO lo entrega.
+Mostrar un medicamento a recepción NO descuenta stock.
+Recibir mercancía de proveedor NO cobra al propietario.
+Registrar pago NO sustituye una entrega física.
+
+orden_recepcion conserva una proyección administrativa mínima:
+propietario/paciente, médico, servicios, subtotal, observaciones administrativas,
+próxima cita y medicamentos con información necesaria para recepción.
+No debe revelar diagnósticos, anamnesis, exploración o notas clínicas extensas.
+
+Fase 9 incluye todos los medicamentos prescritos como información:
+- entregar=true: solicitud de entrega, sujeta a producto/stock/controles.
+- entregar=false: medicamento informado sin solicitud de entrega física.
+Las órdenes históricas no se rellenan retroactivamente.
+
+Recepción revisa servicios, medicamentos, presentación/concentración/cantidad,
+entregas y pago con sus permisos. Los datos administrativos no equivalen a acceso
+a todo el expediente clínico.
+
+13. INVENTARIO, LOTES Y VENTA LIBRE
+
+producto es el catálogo de:
+medicamento, insumo y venta_libre.
+
+Contiene nombre, descripción, SKU, unidad, activo, stock_actual, stock_minimo,
+precio_venta y costo de compra, además de campos farmacológicos cuando corresponda.
+La columna precio legacy no debe sustituir sin revisión los campos operativos actuales.
+Los costos se restringen por compras.ver.
+
+El stock se modifica mediante movimientos, no mediante editar stock_actual
+arbitrariamente en un formulario de producto.
+
+movimiento_inventario registra:
+producto/Tenant, cantidad con signo, tipo, saldo anterior/nuevo, usuario, fecha,
+motivo, referencias e idempotencia; puede vincular consulta, receta o compra.
+
+Entradas aumentan; salidas, uso clínico y ventas disminuyen.
+Ajustes llevan motivo y signo. No se permite stock negativo.
+Se bloquean filas para concurrencia. Reintentar la misma clave devuelve la operación
+original; reutilizarla con datos incompatibles se rechaza.
+
+lote_inventario:
+Número, caducidad opcional, cantidades inicial/actual, estado y procedencia.
+La caducidad pertenece al lote, no al producto global.
+
+movimiento_lote relaciona un movimiento con los lotes afectados.
+Se mantiene consistencia entre stock y saldos de productos controlados por lotes.
+
+FEFO:
+Sale primero el lote vigente con vencimiento más próximo; luego se usa orden de
+recepción/desempate. Sin caducidad va después.
+Lotes caducados o inactivos no se consideran disponibles para esa salida.
+La caducidad de hoy todavía es vigente; se usa la fecha local de Tijuana.
+El stock físico puede incluir mercancía caducada conservada, por lo que no siempre
+equivale a disponibilidad vendible.
+
+No se destruye ni elimina automáticamente un lote por caducar.
+Existen representaciones de saldo previo/sin lote cuando se incorpora control por lotes,
+sin inventar números o fechas para mercancía antigua.
+
+Aplicación en clínica:
+Exige consulta abierta autorizada y permiso inventario.uso_clinico.
+La cantidad realmente aplicada genera movimiento y selección de lotes.
+Una indicación escrita en la receta no realiza esa operación.
+
+Venta libre:
+venta_preparada y venta_preparada_detalle conservan la preparación y precios.
+Preparar no descuenta ni reserva físicamente el stock.
+Confirmar entrega realiza la salida una sola vez.
+No implica automáticamente un pago ni una factura.
+
+Entrega de receta:
+Exige orden/revisión autorizada, línea para entrega, producto vinculado,
+clasificación admitida y disponibilidad. Se vincula al detalle para evitar duplicados.
+No debe usarse venta libre para saltar controles de medicamentos.
+Ver sección 23: el guard vigente aún exige receta_simple para ciertos productos.
+
+14. PROVEEDORES, COMPRAS Y RECEPCIÓN DE MERCANCÍA
+
+proveedor: nombre, razón social, RFC, contacto, teléfono, correo, dirección y activo.
+compra pertenece al Tenant y proveedor.
+compra_detalle conserva producto, cantidad solicitada y precio unitario solicitado.
+
+Estados de compra:
+- pendiente: pedido abierto, sin recepción.
+- recibida: mercancía físicamente recibida.
+- cancelada: clínica canceló antes de recibir.
+- no_recibida: proveedor no entregó.
+
+Transiciones permitidas:
+pendiente -> recibida
+pendiente -> cancelada
+pendiente -> no_recibida
+
+No convertir una recibida en cancelada/no_recibida ni revertir sus lotes silenciosamente.
+Los cierres cancelada/no_recibida exigen compras.administrar, motivo, fecha y actor.
+No cambian stock, movimientos ni lotes.
+
+Recepción:
+- Permite dividir un producto entre varias líneas físicas/lotes.
+- recepcion_compra_detalle guarda cantidad y precio recibidos, número y caducidad.
+- La suma debe coincidir con lo solicitado: no se ha implementado un flujo
+  general de recepciones parciales sucesivas.
+- Crea movimientos y lotes y actualiza compra de forma atómica.
+- Reintentar una recepción no duplica existencias.
+- Conserva los detalles originales; los recibidos no los sobreescriben.
+- Actualiza el costo actual según la regla de último costo recibido.
+
+Metadatos: fecha de solicitud, fecha/folio de documento, observaciones y archivo.
+Recepciones recientes muestra solo compras recibidas, con ventanas 7/30/90 días.
+La UI acepta archivo de proveedor; documento_url HTTPS histórico sigue siendo compatible.
+
+15. PAGOS E INGRESOS
+
+El módulo registra pagos administrativos de órdenes; no integra una pasarela bancaria.
+metododepago es el catálogo utilizado para indicar cómo se recibió el importe.
+
+El servidor obtiene la orden y calcula el total:
+- Servicios con precio_aplicado congelado, excluyendo cancelados.
+- Productos realmente entregados con precio_unitario_aplicado congelado en el movimiento.
+No aceptar un total inventado en el payload del navegador.
+No cobrar una receta externa sin entrega como si hubiera salido de inventario.
+
+Si hay entregas físicas pendientes exigidas por la orden, se pide confirmarlas antes.
+Si una entrega histórica carece de precio guardado, se requiere revisión; no aplicar
+el precio actual para ocultar el problema.
+
+pago guarda Tenant, orden, cita, propietario, método, monto, fecha, registrador y detalle.
+Reintentar registrar el pago de esa orden no debe cobrar dos veces.
+Los importes de cero que existan en datos reales no se sustituyen por cifras ficticias.
+No asumir anticipos, pagos parciales, devoluciones, CFDI o facturación fiscal.
+
+Los ingresos de los reportes provienen de pagos registrados.
+Precio de servicio agendado, compra a proveedor, producto prescrito e ingreso cobrado
+son magnitudes distintas.
+
+16. REPORTES Y EXCEL DE FASE 9
+
+Centro de reportes: ReportCenter.tsx, accesible por /reportes.
+Hay 38 reportes en 7 áreas:
+- Clientes y pacientes.
+- Citas y operación.
+- Clínica.
+- Médicos.
+- Finanzas.
+- Inventario y compras.
+- Administración.
+
+Ejemplos:
+propietarios, pacientes, frecuentes, perfil de clientes, agenda, actividad de citas,
+servicios solicitados/realizados, demanda por horario, consultas, diagnósticos,
+medicamentos, vacunas, desparasitación, estudios, expediente, tratamientos,
+actividad/carga por médico, ingresos, pagos, métodos de pago, ingreso por servicio,
+ticket promedio, gasto por cliente, stock, consumo, lotes/caducidades, compras,
+productos comprados/vendidos/utilizados, proveedores, órdenes, servicios y usuarios.
+
+Periodos:
+Esta semana, Este mes, Últimos 30 días, Este año y Personalizado.
+Los presets llegan hasta la fecha actual; "Este año" no incluye automáticamente
+los días futuros del año.
+Comparaciones: periodo anterior, semana/mes/año anterior o equivalente.
+La gráfica tiene su propio periodo y ocho indicadores de evolución.
+El periodo de vista previa puede ser independiente de la gráfica.
+
+Listados de catálogo actuales no se convierten en "actividad del mes" por elegir
+un periodo. Las fechas históricas de alta desconocidas no se fabrican.
+La vista previa presenta columnas humanas, resumen y 25 filas por página.
+Caducidades ofrece todos, vencidos y ventanas 30/60/90 días.
+
+Permisos:
+- reportes.ver más lectura del módulo para consultar.
+- reportes.exportar más lectura del módulo para exportar.
+- Los reportes clínicos conservan restricción de rol admin/medico.
+- Superadmin no recibe acceso clínico habitual.
+- Una autorización de exportación no abre automáticamente otros módulos.
+
+Backend:
+report-catalog.js: catálogo, áreas y fuentes.
+reports.js: validación, lectura por lotes, transformaciones y resúmenes.
+report-presentation.js: columnas permitidas y formatos humanos.
+report-evolution.js: series/comparaciones.
+report-workbook.js: XLSX.
+workbook-chart.js: gráfica nativa OOXML.
+private.report_rows y public.vettrack_report_rows: acceso a datos con Tenant y permisos.
+
+Las RPC usan valores parametrizados y fuentes permitidas; no son un generador de
+SQL libre que reciba consultas del frontend.
+
+Excel:
+- Archivo .xlsx real mediante ExcelJS.
+- JSZip añade gráficas OOXML, sin macros ni enlaces externos.
+- Título, clínica, filtros, generación, tabla, encabezados congelados, fechas,
+  moneda MXN, porcentajes y resumen cuando corresponde.
+- Los IDs internos y objetos JSON no se muestran como columnas de negocio.
+- Exportar pretende recuperar todos los resultados autorizados, no solo 25 filas.
+- Se implementó un tope de lectura alrededor de 100 000 filas y un periodo máximo
+  de 3 660 días, con errores para selecciones demasiado grandes.
+- Hay botones rápidos de Excel en varios módulos, sujetos a permisos.
+- Las columnas de costo siguen requiriendo compras.ver.
+
+El endpoint previo /api/operacion/reporte continúa en el backend por compatibilidad.
+No confundir sus diez tipos anteriores con el catálogo nuevo de Fase 9.
+
+Pendientes de fechas, duración y escalabilidad: sección 23.
+
+17. ARCHIVOS PRIVADOS Y BRANDING
+
+Arquitectura única para logos, compras, estudios y soporte.
+
+archivo_clinica guarda metadatos:
+UUID, Tenant, categoría, contexto/registro padre, bucket, ruta, nombre, MIME,
+tamaño, estado, creador, fecha, vínculo y huella SHA-256 cuando está confirmada.
+
+Estados operativos del archivo: pendiente, listo y eliminando.
+Reservar un archivo no lo vincula automáticamente al registro definitivo.
+Tras cargar debe guardarse el formulario padre.
+
+Buckets verificados:
+- clinic-assets: privado; PNG/JPEG; máximo 5 MB.
+- clinic-files: privado; PDF/PNG/JPEG; máximo 10 MB.
+
+Rutas conceptuales:
+Tenant/logo/UUID.ext
+Tenant/compras/UUID.ext
+Tenant/estudios/UUID.ext
+Tenant/soporte/UUID.ext
+
+El frontend valida selección/tamaño/tipo. El backend verifica autorización,
+tamaño real, MIME/firma del contenido y límites de imagen; Storage también tiene
+límites y políticas. No confiar solo en la extensión.
+
+El backend escribe bytes con privilegio administrativo tras autorización del usuario.
+Las lecturas respetan JWT, RLS y permisos del padre. No hay buckets públicos,
+URLs técnicas para copiar en formularios ni service_role en frontend.
+No permitir que una política genérica de otro bucket abra estos dos buckets.
+
+Se admiten documento_url/archivo_url HTTPS antiguos donde corresponde.
+El backend no debe descargar URLs arbitrarias para reconstruir el logo del PDF.
+
+Un objeto vinculado o usado por un snapshot no se borra físicamente al reemplazarlo.
+Se bloquean filas al vincular/borrar para evitar referencias colgantes.
+Un borrado físico autorizado exige ausencia de referencias históricas.
+La eliminación activa del logo retira su referencia actual, no las versiones históricas.
+
+Configuración -> Identidad de la clínica:
+Subir/Reemplazar/Eliminar logo, vista previa y Guardar logo.
+Modificar exige configuracion.editar.
+El header compartido muestra logo a la izquierda de "Clínica actual"/nombre,
+junto a avatar, usuario, rol y cerrar sesión.
+Tamaño compacto, proporciones conservadas y object-fit: contain.
+El sidebar conserva la marca VetTrack, no el bloque grande duplicado de clínica.
+Sin logo o si falla la imagen se conserva identidad textual.
+Guardar el logo refresca sesión/contexto sin cerrar sesión.
+Superadmin conserva identidad global; solo ve un logo de Tenant en su ficha administrativa.
+
+18. AYUDA Y SOPORTE
+
+ticket_soporte pertenece a un Tenant y usuario y guarda rol registrado, asunto,
+categoría, descripción, prioridad, módulo, adjunto y fechas.
+
+Categorías actuales: acceso, operacion, archivos y otro.
+Prioridades: baja, normal y alta.
+Estados: abierto, en_revision, en_proceso, resuelto y cerrado.
+
+ticket_respuesta conserva mensajes, autor, indicación de Superadmin, adjunto y fecha.
+No confiar en Tenant/rol/autor/fechas enviados por el cliente para crear tickets.
+
+Usuarios activos de clínica:
+- Admin ve los tickets autorizados de su Tenant.
+- Otros perfiles ven sus propios tickets.
+- Pueden crear, abrir, responder y adjuntar dentro de ese alcance.
+- No administran el estado global del ticket.
+- Cerrado no acepta nuevas respuestas mientras permanezca cerrado.
+
+Superadmin:
+Ve tickets de todos los Tenants, filtra, responde, cambia estado, resuelve y cierra.
+Puede acceder a adjuntos de ese soporte autorizado, no a estudios/compras de una
+clínica como si tuviera un permiso clínico global.
+
+Soporte sigue disponible a perfiles activos de un Tenant suspendido.
+No se creó un permiso funcional redundante para cada acción de soporte.
+
+19. SUPERADMIN Y GESTIÓN GLOBAL
+
+Workspace separado:
+- /superadmin/dashboard
+- /superadmin/veterinarias
+- /superadmin/soporte
+- /superadmin/cuenta
+
+Métricas administrativas:
+Tenants activos/suspendidos, usuarios, administradores, altas recientes y tickets.
+Puede ver conteos de pacientes por clínica sin abrir expedientes o diagnósticos.
+
+Gestión de Tenant:
+Listar, buscar, crear, ver detalle, editar datos generales, suspender y reactivar.
+Detalle: identidad, estado, fecha disponible, conteos por rol, pacientes como métrica,
+último acceso calculable y administradores de esa clínica.
+Clínicas antiguas sin fecha fiable no se marcan artificialmente como recién creadas.
+
+Al crear puede incluir administrador inicial; también puede crear administrador
+de respaldo/recuperación y restablecer su acceso.
+No administra diariamente médicos, recepcionistas, servicios ni inventario.
+
+Suspender:
+Motivo obligatorio, confirmación y auditoria_plataforma.
+Conserva Auth y datos; bloquea la operación normal del Tenant.
+Reactivar restaura el funcionamiento sujeto al estado y permisos de sus usuarios.
+No hay un botón de eliminación física global de clínicas.
+
+Mi cuenta permite cambiar la contraseña propia de Superadmin.
+No mezclar esa cuenta con un rol admin de clínica para facilitar una pantalla.
+
+20. RUTAS Y COMPONENTES PRINCIPALES
+
+Frontend de Tenant (el prefijo # se utiliza en el navegador):
+/dashboard                 Inicio
+/propietarios              Propietarios
+/pacientes                 Pacientes
+/citas                     Agenda
+/clinica                   Consultas
+/expediente                Expediente por paciente
+/ordenes-recepcion         Cierre administrativo
+/medicos                   Directorio médico
+/horarios                  Horarios/bloqueos
+/servicios                 Catálogo
+/inventario                Productos, stock, movimientos y lotes
+/proveedores               Proveedores
+/compras                   Pedidos y recepciones
+/pagos                     Pagos
+/reportes                  Centro Fase 9
+/configuracion             Datos e identidad de clínica
+/configuracion/usuarios    Usuarios, estado y permisos
+/soporte                   Ayuda y soporte
+
+Menús y rutas se restringen con permisos. No sustituir los guards del backend
+con un simple filtro de navegación.
+
+Componentes/servicios importantes:
+- App.tsx: sesión, Workspace reutilizable, navegación, ámbitos global/clínico.
+- lib/api.ts: JWT en peticiones y descarga de archivos.
+- lib/permissions.ts: contexto de acceso.
+- OperationsUI: formularios, estados, diálogos y avisos.
+- SearchableSelect y QuickCreate: selección/alta rápida.
+- FileUpload, FileLink, StoredImage y lib/files.ts: adjuntos y logos.
+- ConfirmProvider: confirmaciones.
+- ExportExcelButton: descarga y avisos independientes.
+- ReportCenter: reportes actuales.
+- lib/clinical.ts, inventory.ts y operations.ts: contratos y formatos.
+- styles/form-legibility.css: legibilidad transversal de controles.
+
+API:
+GET /api/health
+/api/sesion
+/api/duenos
+/api/pacientes
+/api/usuarios
+/api/especialidades
+/api/medicos
+/api/servicios
+/api/citas
+/api/clinica
+/api/inventario/:operacion
+/api/operacion/:operacion
+/api/reportes
+/api/plataforma/:operacion
+/api/tenants
+/api/archivos
+
+Ejemplos relevantes:
+POST /api/clinica/citas/:id/iniciar
+GET/PUT /api/clinica/consultas/:id
+POST /api/clinica/consultas/:id/registros/:tipo
+POST /api/clinica/consultas/:id/servicios
+POST /api/clinica/consultas/:id/finalizar
+POST /api/clinica/consultas/:id/reabrir
+GET /api/clinica/pacientes/:id/expediente
+GET /api/clinica/documentos/:id
+GET /api/clinica/ordenes
+POST /api/clinica/ordenes/:id/procesar
+GET /api/reportes/catalogo
+GET /api/reportes/evolucion
+GET /api/reportes/:id
+GET /api/reportes/:id/excel
+
+Los dispatchers reciben únicamente operaciones y campos permitidos.
+Las escrituras no se convierten en GET para facilitar una llamada de UI.
+
+21. LÍMITES IMPORTANTES DE LOS DATOS
+
+- Los registros históricos pueden tener menos campos que los nuevos.
+- fecha_nacimiento no es fecha de alta.
+- creado_en desconocido no equivale a hoy.
+- Médico y propietario actuales pueden diferir de los snapshots históricos.
+- Precio de catálogo no es precio aplicado a una cita/entrega histórica.
+- Stock físico no es necesariamente stock vigente utilizable.
+- Servicio solicitado no es servicio realizado.
+- Receta no es salida de inventario.
+- Orden procesada no equivale conceptualmente a pago; el flujo de pagos además
+  puede consolidar/procesar una orden después de registrar el cobro.
+- Una referencia de archivo no significa que los bytes sean públicos.
+- Una cuenta Auth no implica por sí sola perfil activo con Tenant.
+- Un permiso delegado no elimina restricciones clínicas de rol.
+- Una suite con mocks no prueba por sí sola funcionamiento end-to-end real.
+
+22. QUÉ NO ESTÁ CONFIRMADO O NO DEBE INVENTARSE
+
+No se ha acreditado:
+- Portal público de propietarios ni reserva anónima.
+- Pagos bancarios automáticos o tienda en línea completa.
+- CFDI/SAT, nómina, contabilidad, cuentas por cobrar o devoluciones completas.
+- Envíos automáticos WhatsApp, correo o recordatorios.
+- Hospitalización, cirugía o laboratorio integrado como flujos independientes.
+- Firma electrónica certificada, receta legal automática o integración SENASICA.
+- Adopciones/refugios operativos solo porque existan tablas heredadas.
+- Una tabla experto como fuente vigente del personal médico.
+
+En el esquema permanecen tablas legacy como experto, refugio, solicitudadopcion,
+promocion, ubicacion y valoracion. Su mera existencia no demuestra un módulo
+terminado en la interfaz. experto continúa sin registros al corte consultado.
+
+23. PENDIENTES Y COMPORTAMIENTOS QUE CHATGPT DEBE CONOCER
+
+Los siguientes puntos NO se corrigieron al redactar este contexto:
+
+A) Indicaciones generales de receta omitidas en Nota v4.
+consultation-note.js toma consulta.indicaciones, pero no receta.indicaciones.
+Si se registran instrucciones solo en la receta, no llegan a esa proyección imprimible.
+No afirmar que el PDF único imprime íntegramente todos los campos de la receta.
+
+B) Filtros de fechas y zona horaria.
+La RPC convierte ciertas fuentes a hora local, pero otras conservan timestamptz
+y se filtran convirtiendo el texto directamente a date.
+Se reprodujo localmente una compra del 1-dic-2026 a las 23:30 Tijuana:
+aparece al filtrar el 2 y no al filtrar el 1. La presentación puede mostrar hora/fecha
+local mientras la selección SQL usa el día UTC. Revisar por fuente, no aplicar una
+conversión ciega a columnas que ya son timestamp local o date.
+
+C) Duración vacía en Servicios realizados.
+La transformación espera duracion_aplicada, pero servicios_detalle en la RPC
+de citas no incluye ese campo. La columna queda vacía.
+
+D) Paginación y escalabilidad de reportes.
+La vista muestra 25 filas, pero el servidor recupera y procesa el conjunto completo
+en cada consulta/página. El cálculo de frecuencias de diagnósticos utiliza recorridos
+anidados y tiene costo cuadrático. No describir esto como paginación eficiente de BD.
+
+E) Nota única y entrega física de medicamentos.
+Se confirmó en lectura de Supabase que private.inv_api_phase5 mantiene un guard:
+si la línea/producto es Grupo II o producto.requiere_receta, exige un documento
+receta_simple de la misma consulta y revisión.
+Sin embargo, el cierre Fase 9 crea únicamente nota_consulta.
+Por eso no debe afirmarse que las entregas de todos esos medicamentos ya están
+adaptadas al nuevo formato. Para nuevas revisiones sin receta_simple el guard
+rechaza la entrega. Esto requiere una revisión funcional y de pruebas antes de
+cambiar reglas. No se ejecutó una entrega sobre datos reales para redactar este texto.
+No "solucionarlo" eliminando controles ni generando documentos falsos.
+
+F) Documentación y automatización de pruebas.
+Los manuales y la matriz contienen apartados previos a Fase 9.
+Los smokes nuevos de Fase 9 no están todos incluidos en npm run test:ui.
+Los informes de revisión señalan limitaciones de las descargas desde sesiones reales.
+El historial de migraciones remoto y los archivos locales deben reconciliarse
+antes de asumir un despliegue idéntico desde cero.
+
+G) Referencias administrativas antiguas.
+Las FKs exactas incluyen relaciones legacy y duplicadas en algunos casos.
+Un mapa simplificado de negocio no equivale a haber auditado todos los ON DELETE.
+No recomendar borrados masivos o CASCADE a partir de una explicación resumida.
+
+24. PRUEBAS Y ESTADO DE VALIDACIÓN CONOCIDO
+
+En la revisión inmediatamente anterior de este mismo commit:
+- Backend completo: 321/321.
+- Frontend lint y build: correctos.
+- Smoke Fase 9: 112 comprobaciones con Auth/API simuladas.
+- Las dos migraciones de Fase 9 se aplicaron correctamente en PostgreSQL temporal.
+- phase9_reports.sql y single_consultation_note.sql pasaron con BEGIN/ROLLBACK.
+- Casos específicos reprodujeron omisiones de indicaciones, duración y fechas.
+- Las pruebas de Excel incluyen relectura de archivos .xlsx, no solo cambio de extensión.
+
+Esto no implica que se hayan probado manualmente todos los caminos con una cuenta
+de usuario real ni que todos los hallazgos pendientes estén cubiertos por tests.
+Los conteos de tests son evidencia de ese corte, no una promesa permanente.
+
+Pruebas usuales:
+backend: npm.cmd test
+frontend: npm.cmd run lint
+frontend: npm.cmd run build
+frontend: npm.cmd run test:ui
+
+Smokes adicionales:
+node frontend/tests/phase9-ui.cjs
+node frontend/tests/report-revision-ui.cjs
+node frontend/tests/consultation-documents-ui.cjs
+node frontend/tests/form-density-ui.cjs
+
+Revisar los requisitos de datos temporales/artefactos antes de ejecutar cada script.
+Algunos generadores necesitan PDF_TOOLS o snapshots locales de revisión.
+No asumir que cualquier script debe apuntarse a producción.
+
+Pruebas SQL:
+supabase/tests/users_roles_permissions.sql
+supabase/tests/tenant_isolation.sql
+supabase/tests/clinic_operations_remote.sql
+supabase/tests/clinical.sql
+supabase/tests/inventory.sql
+supabase/tests/inventory_lots.sql
+supabase/tests/final_operations.sql
+supabase/tests/platform_support_branding.sql
+supabase/tests/phase9_reports.sql
+supabase/tests/single_consultation_note.sql
+
+Las expectativas antiguas sobre cuatro PDFs o conteos de permisos pueden requerir
+actualización al ejecutar regresiones contra Fase 9. No atribuir un fallo automáticamente
+a producción ni eliminar assertions sin entender la regla nueva.
+
+25. CÓMO INICIAR LOCALMENTE Y ENTORNO
+
+Dos terminales PowerShell.
+
+Backend:
+cd C:\Proyectos\VetTrack\backend
+npm.cmd ci
+npm.cmd run dev
+
+Frontend:
+cd C:\Proyectos\VetTrack\frontend
+npm.cmd ci
+npm.cmd run dev
+
+npm.cmd ci instala las versiones del lockfile; usarlo en la primera instalación
+o después de cambios de dependencias. No hace falta reinstalar en cada arranque.
+Las llamadas a dev son las que mantienen los procesos ejecutándose.
+Ctrl+C detiene cada proceso.
+
+Por defecto:
+frontend http://localhost:5173
+backend http://localhost:3000
+
+Backend dev ejecuta node --watch index.js.
+Frontend dev ejecuta Vite.
+npm.cmd start en backend inicia sin modo watch.
+
+Error conocido de instalación:
+Cannot find module 'exceljs'
+significa que faltan dependencias de Fase 9 en node_modules; primero instalar el
+backend con su lockfile. No cambiar la lógica de reportes para ocultar ese error.
+
+Variables de configuración, SIN valores secretos:
+Frontend: VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY, VITE_API_URL.
+Backend: SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY,
+FRONTEND_URL y PORT cuando corresponda.
+
+Los .env reales no se adjuntan a ChatGPT ni se publican en Git.
+No poner SUPABASE_SERVICE_ROLE_KEY en una variable VITE_*.
+Arrancar frontend/backend localmente no crea una base de datos local: si los .env
+apuntan al proyecto real, las operaciones autorizadas se realizan allí.
+
+26. REGLAS DE CONTINUIDAD PARA PROPONER CAMBIOS
+
+- Comprobar rama, git status, commit y remotes antes de trabajar.
+- origin autorizado: Vector3232/VetTrack.
+- No escribir ni hacer push al remote companero/SaulSimental777/VetTrack.
+- No hacer merge ni aplicar migraciones solo porque este documento describa el sistema.
+- No reescribir migraciones aplicadas para corregir producción; utilizar cambios
+  incrementales revisados cuando se autoricen.
+- Preservar registros históricos y snapshots.
+- No relajar RLS, Tenant, controles de rol, permisos o medicamentos para arreglar UI.
+- No mezclar Superadmin con roles de clínica.
+- No prometer lógica nueva como si estuviera implementada.
+- Diferenciar una corrección de frontend, una corrección de API y una migración SQL.
+- Pedir evidencia puntual si faltan código, esquema o requisitos posteriores al corte.
+- No solicitar claves privadas; usar valores ficticios en ejemplos.
+- Presentar la relación entre cambios y consecuencias en agenda, stock, documentos
+  y pagos antes de sugerir alterar esos flujos.
+- Este pedido de contexto no autoriza arreglar los pendientes de la sección 23.
+
+27. DÓNDE ESTÁ LA FUENTE DE VERDAD
+
+Código vigente:
+backend/routes y backend/controllers: contratos HTTP y permisos.
+backend/services: PDF, Excel y transformaciones.
+frontend/src/App.tsx: rutas, sesión y workspace.
+frontend/src/pages: flujos visibles.
+frontend/src/lib: contratos y comunicación.
+supabase/migrations: evolución SQL local, no prueba automática de aplicación remota.
+Definiciones y schema_migrations de Supabase: estado remoto consultado.
+supabase/tests y backend/tests: ejemplos ejecutables de reglas.
+
+Documentación útil, con cautela por su fecha:
+docs/MANUAL_ADMINISTRADOR.md
+docs/MANUAL_RECEPCIONISTA.md
+docs/MANUAL_MEDICO.md
+docs/MANUAL_SUPERADMIN.md
+docs/MATRIZ_PANTALLAS_PERMISOS.md
+docs/PHASE_4_TECHNICAL.md
+docs/PHASE_5_TECHNICAL.md
+docs/PHASE_5_LOTS_TECHNICAL.md
+docs/PHASE_6_FINAL.md
+docs/PHASE_7_IMPLEMENTATION.md
+docs/PHASE_9_LOCAL_REVIEW.md
+docs/PHASE_9_REPORTS_REVIEW.md
+docs/PHASE_9_SINGLE_NOTE_REVIEW.md
+
+Si un manual antiguo contradice código actual/SQL real, explicar la diferencia.
+No asumir que un documento histórico es una especificación nueva aprobada.
+
+28. EJEMPLO CONCEPTUAL SIN DATOS PERSONALES REALES
+
+La Clínica A tiene un admin, recepción y un médico.
+Propietario A tiene Paciente A y Paciente B.
+Recepción agenda a Paciente A con el médico y dos servicios.
+Los precios y duraciones se guardan en cita_servicio.
+El médico inicia consulta y registra diagnóstico, tratamiento y receta.
+Puede prescribir un medicamento externo sin producto de inventario.
+Si aplica un insumo físicamente, registra la aplicación para descontarlo.
+Finaliza: se completa la cita, guarda Nota v4 y se crea orden administrativa.
+Recepción ve servicios y medicamentos autorizados, sin todo el expediente.
+Los productos que deban salir se entregan mediante el flujo de inventario,
+si los guards y la documentación requerida permiten esa entrega.
+El pago usa servicios aplicados y productos realmente entregados.
+Reintentar no duplica consulta, recepción, movimiento ni pago.
+La Clínica B no puede ver ni modificar esos registros.
+Superadmin puede administrar el estado de Clínica A y responderle soporte,
+pero no obtiene por ello el expediente de Paciente A.
+
+FIN DEL CONTEXTO NARRATIVO.
+Los anexos siguientes contienen nombres verificados para consultas técnicas.
+
+ANEXO A. CATÁLOGO EXACTO DE PERMISOS AL CORTE
+
+citas.asignar_medico
+citas.cancelar
+citas.crear
+citas.editar
+citas.forzar_horario
+citas.ver
+compras.administrar
+compras.crear
+compras.recibir
+compras.ver
+configuracion.editar
+configuracion.ver
+consultas.crear
+consultas.editar
+consultas.finalizar
+consultas.reabrir
+consultas.tomar_ajenas
+consultas.ver
+dashboard.ver
+desparasitacion.crear
+desparasitacion.editar
+desparasitacion.ver
+diagnosticos.crear
+diagnosticos.editar
+diagnosticos.ver
+estudios.crear
+estudios.editar
+estudios.ver
+expediente.ver
+horarios.administrar
+horarios.ver
+inventario.administrar
+inventario.ajustar
+inventario.crear
+inventario.editar
+inventario.entregar
+inventario.movimientos
+inventario.uso_clinico
+inventario.vender
+inventario.ver
+medicamentos.ver
+medicos.administrar
+medicos.ver
+orden_recepcion.procesar
+orden_recepcion.ver
+pacientes.crear
+pacientes.editar
+pacientes.eliminar
+pacientes.ver
+pagos.crear
+pagos.ver
+propietarios.crear
+propietarios.editar
+propietarios.eliminar
+propietarios.ver
+proveedores.administrar
+proveedores.crear
+proveedores.editar
+proveedores.ver
+recetas.crear
+recetas.editar
+recetas.ver
+reportes.exportar
+reportes.ver
+servicios.administrar
+servicios.crear
+servicios.editar
+servicios.editar_precio
+servicios.eliminar
+servicios.ver
+tratamientos.crear
+tratamientos.editar
+tratamientos.ver
+usuarios.crear
+usuarios.desactivar
+usuarios.editar
+usuarios.permisos
+usuarios.ver
+vacunas.crear
+vacunas.editar
+vacunas.ver
+venta_libre.preparar
+venta_libre.ver
+
+ANEXO B. RELACIONES FK VERIFICADAS EN SUPABASE
+
+Son constraints declaradas, no una autorización para borrar datos.
+Se omiten duplicados textualmente idénticos; los guards también aplican reglas
+que no aparecen en estas FKs, especialmente la pertenencia de mascota vía dueno.
+
+archivo_clinica
+  FOREIGN KEY (id_veterinaria) REFERENCES veterinaria(id_veterinaria)
+  FOREIGN KEY (creado_por) REFERENCES auth.users(id)
+
+auditoria_plataforma
+  FOREIGN KEY (id_veterinaria) REFERENCES veterinaria(id_veterinaria)
+  FOREIGN KEY (id_usuario) REFERENCES auth.users(id)
+
+bloqueo_medico
+  FOREIGN KEY (id_veterinaria) REFERENCES veterinaria(id_veterinaria)
+  FOREIGN KEY (id_medico, id_veterinaria) REFERENCES perfilusuario(id, id_veterinaria) ON DELETE RESTRICT
+
+cita
+  FOREIGN KEY (id_servicio) REFERENCES servicio(id_servicio) ON DELETE SET NULL
+  FOREIGN KEY (id_veterinaria) REFERENCES veterinaria(id_veterinaria) ON DELETE SET NULL
+  FOREIGN KEY (id_mascota) REFERENCES mascota(id_mascota) ON DELETE RESTRICT
+  FOREIGN KEY (id_medico, id_veterinaria) REFERENCES perfilusuario(id, id_veterinaria) ON DELETE RESTRICT
+  FOREIGN KEY (id_dueno, id_veterinaria) REFERENCES dueno(id_dueno, id_veterinaria) ON DELETE RESTRICT
+
+cita_servicio
+  FOREIGN KEY (id_veterinaria) REFERENCES veterinaria(id_veterinaria)
+  FOREIGN KEY (id_cita, id_veterinaria) REFERENCES cita(id_cita, id_veterinaria) ON DELETE RESTRICT
+  FOREIGN KEY (id_servicio, id_veterinaria) REFERENCES servicio(id_servicio, id_veterinaria) ON DELETE RESTRICT
+
+compra
+  FOREIGN KEY (id_proveedor, id_veterinaria) REFERENCES proveedor(id_proveedor, id_veterinaria)
+  FOREIGN KEY (creado_por, id_veterinaria) REFERENCES perfilusuario(id, id_veterinaria)
+  FOREIGN KEY (id_veterinaria) REFERENCES veterinaria(id_veterinaria)
+  FOREIGN KEY (documento_archivo, id_veterinaria) REFERENCES archivo_clinica(id_archivo, id_veterinaria)
+  FOREIGN KEY (cerrado_por, id_veterinaria) REFERENCES perfilusuario(id, id_veterinaria)
+
+compra_detalle
+  FOREIGN KEY (id_compra, id_veterinaria) REFERENCES compra(id_compra, id_veterinaria)
+  FOREIGN KEY (id_producto, id_veterinaria) REFERENCES producto(id_producto, id_veterinaria)
+
+consulta
+  FOREIGN KEY (id_veterinaria) REFERENCES veterinaria(id_veterinaria)
+  FOREIGN KEY (id_mascota) REFERENCES mascota(id_mascota) ON DELETE RESTRICT
+  FOREIGN KEY (id_cita, id_veterinaria) REFERENCES cita(id_cita, id_veterinaria) ON DELETE RESTRICT
+  FOREIGN KEY (id_dueno, id_veterinaria) REFERENCES dueno(id_dueno, id_veterinaria) ON DELETE RESTRICT
+  FOREIGN KEY (id_medico, id_veterinaria) REFERENCES perfilusuario(id, id_veterinaria) ON DELETE RESTRICT
+
+desparasitacion
+  FOREIGN KEY (id_mascota) REFERENCES mascota(id_mascota) ON DELETE RESTRICT
+  FOREIGN KEY (id_consulta, id_veterinaria) REFERENCES consulta(id_consulta, id_veterinaria) ON DELETE RESTRICT
+
+diagnostico
+  FOREIGN KEY (id_dueno) REFERENCES dueno(id_dueno) ON UPDATE CASCADE ON DELETE CASCADE
+  FOREIGN KEY (id_veterinaria) REFERENCES veterinaria(id_veterinaria)
+  FOREIGN KEY (id_consulta, id_veterinaria) REFERENCES consulta(id_consulta, id_veterinaria) ON DELETE RESTRICT
+  FOREIGN KEY (id_medico, id_veterinaria) REFERENCES perfilusuario(id, id_veterinaria) ON DELETE RESTRICT
+  FOREIGN KEY (id_mascota) REFERENCES mascota(id_mascota) ON DELETE RESTRICT
+
+documento_clinico
+  FOREIGN KEY (id_consulta, id_veterinaria) REFERENCES consulta(id_consulta, id_veterinaria) ON DELETE RESTRICT
+
+dueno
+  FOREIGN KEY (id_veterinaria) REFERENCES veterinaria(id_veterinaria)
+
+especialidad
+  FOREIGN KEY (id_veterinaria) REFERENCES veterinaria(id_veterinaria)
+
+estudio_clinico
+  FOREIGN KEY (id_mascota) REFERENCES mascota(id_mascota) ON DELETE RESTRICT
+  FOREIGN KEY (id_consulta, id_veterinaria) REFERENCES consulta(id_consulta, id_veterinaria) ON DELETE RESTRICT
+  FOREIGN KEY (archivo_adjunto, id_veterinaria) REFERENCES archivo_clinica(id_archivo, id_veterinaria)
+
+experto
+  FOREIGN KEY (id_veterinaria) REFERENCES veterinaria(id_veterinaria) ON DELETE SET NULL
+
+historialmedico
+  FOREIGN KEY (id_mascota) REFERENCES mascota(id_mascota) ON DELETE RESTRICT
+
+horario_medico
+  FOREIGN KEY (id_veterinaria) REFERENCES veterinaria(id_veterinaria)
+  FOREIGN KEY (id_medico, id_veterinaria) REFERENCES perfilusuario(id, id_veterinaria) ON DELETE RESTRICT
+
+lote_inventario
+  FOREIGN KEY (id_veterinaria) REFERENCES veterinaria(id_veterinaria)
+  FOREIGN KEY (id_producto, id_veterinaria) REFERENCES producto(id_producto, id_veterinaria)
+  FOREIGN KEY (id_compra_detalle, id_producto, id_veterinaria) REFERENCES compra_detalle(id_detalle, id_producto, id_veterinaria)
+  FOREIGN KEY (id_recepcion_detalle, id_producto, id_veterinaria) REFERENCES recepcion_compra_detalle(id_recepcion_detalle, id_producto, id_veterinaria)
+
+mascota
+  FOREIGN KEY (id_dueno) REFERENCES dueno(id_dueno) ON UPDATE CASCADE ON DELETE RESTRICT
+
+medico_especialidad
+  FOREIGN KEY (id_veterinaria) REFERENCES veterinaria(id_veterinaria)
+  FOREIGN KEY (id_usuario, id_veterinaria) REFERENCES perfilusuario(id, id_veterinaria) ON DELETE CASCADE
+  FOREIGN KEY (id_especialidad, id_veterinaria) REFERENCES especialidad(id_especialidad, id_veterinaria) ON DELETE CASCADE
+
+movimiento_inventario
+  FOREIGN KEY (id_veterinaria) REFERENCES veterinaria(id_veterinaria)
+  FOREIGN KEY (id_producto, id_veterinaria) REFERENCES producto(id_producto, id_veterinaria)
+  FOREIGN KEY (id_usuario, id_veterinaria) REFERENCES perfilusuario(id, id_veterinaria)
+  FOREIGN KEY (id_consulta, id_veterinaria) REFERENCES consulta(id_consulta, id_veterinaria)
+  FOREIGN KEY (id_receta_detalle, id_veterinaria) REFERENCES receta_detalle(id_detalle, id_veterinaria)
+
+movimiento_lote
+  FOREIGN KEY (id_veterinaria) REFERENCES veterinaria(id_veterinaria)
+  FOREIGN KEY (id_movimiento, id_producto, id_veterinaria) REFERENCES movimiento_inventario(id_movimiento, id_producto, id_veterinaria)
+  FOREIGN KEY (id_lote, id_producto, id_veterinaria) REFERENCES lote_inventario(id_lote, id_producto, id_veterinaria)
+
+orden_recepcion
+  FOREIGN KEY (id_consulta, id_veterinaria) REFERENCES consulta(id_consulta, id_veterinaria) ON DELETE RESTRICT
+  FOREIGN KEY (procesado_por, id_veterinaria) REFERENCES perfilusuario(id, id_veterinaria) ON DELETE RESTRICT
+
+pago
+  FOREIGN KEY (id_cita) REFERENCES cita(id_cita) ON DELETE CASCADE
+  FOREIGN KEY (id_metodopago) REFERENCES metododepago(id_metodopago) ON DELETE SET NULL
+  FOREIGN KEY (id_dueno) REFERENCES dueno(id_dueno) ON UPDATE CASCADE ON DELETE CASCADE
+  FOREIGN KEY (id_veterinaria) REFERENCES veterinaria(id_veterinaria)
+  FOREIGN KEY (id_orden, id_veterinaria) REFERENCES orden_recepcion(id_orden, id_veterinaria)
+  FOREIGN KEY (registrado_por, id_veterinaria) REFERENCES perfilusuario(id, id_veterinaria)
+  FOREIGN KEY (id_cita, id_veterinaria) REFERENCES cita(id_cita, id_veterinaria)
+  FOREIGN KEY (id_dueno, id_veterinaria) REFERENCES dueno(id_dueno, id_veterinaria)
+
+perfilusuario
+  FOREIGN KEY (id) REFERENCES auth.users(id) ON DELETE CASCADE
+  FOREIGN KEY (id_veterinaria) REFERENCES veterinaria(id_veterinaria)
+
+producto
+  FOREIGN KEY (id_veterinaria) REFERENCES veterinaria(id_veterinaria)
+
+promocion
+  FOREIGN KEY (id_veterinaria) REFERENCES veterinaria(id_veterinaria) ON DELETE CASCADE
+
+proveedor
+  FOREIGN KEY (id_veterinaria) REFERENCES veterinaria(id_veterinaria)
+
+recepcion_compra_detalle
+  FOREIGN KEY (id_veterinaria) REFERENCES veterinaria(id_veterinaria)
+  FOREIGN KEY (id_compra_detalle, id_producto, id_veterinaria) REFERENCES compra_detalle(id_detalle, id_producto, id_veterinaria)
+
+receta
+  FOREIGN KEY (id_diagnostico) REFERENCES diagnostico(id_diagnostico) ON DELETE CASCADE
+  FOREIGN KEY (id_producto) REFERENCES producto(id_producto) ON DELETE SET NULL
+  FOREIGN KEY (id_consulta, id_veterinaria) REFERENCES consulta(id_consulta, id_veterinaria) ON DELETE RESTRICT
+  FOREIGN KEY (id_medico, id_veterinaria) REFERENCES perfilusuario(id, id_veterinaria) ON DELETE RESTRICT
+
+receta_detalle
+  FOREIGN KEY (id_receta, id_veterinaria) REFERENCES receta(id_receta, id_veterinaria) ON DELETE RESTRICT
+  FOREIGN KEY (id_producto, id_veterinaria) REFERENCES producto(id_producto, id_veterinaria) ON DELETE RESTRICT
+
+rol_permiso
+  FOREIGN KEY (clave) REFERENCES permiso(clave) ON DELETE CASCADE
+
+servicio
+  FOREIGN KEY (id_veterinaria) REFERENCES veterinaria(id_veterinaria) ON DELETE SET NULL
+
+servicio_especialidad
+  FOREIGN KEY (id_especialidad, id_veterinaria) REFERENCES especialidad(id_especialidad, id_veterinaria) ON DELETE RESTRICT
+  FOREIGN KEY (id_veterinaria) REFERENCES veterinaria(id_veterinaria)
+  FOREIGN KEY (id_servicio, id_veterinaria) REFERENCES servicio(id_servicio, id_veterinaria) ON DELETE RESTRICT
+
+solicitudadopcion
+  FOREIGN KEY ("id_dueño") REFERENCES dueno(id_dueno) ON DELETE SET NULL
+  FOREIGN KEY (id_refugio) REFERENCES refugio(id_refugio) ON DELETE SET NULL
+  FOREIGN KEY (id_mascota) REFERENCES mascota(id_mascota) ON DELETE RESTRICT
+
+ticket_respuesta
+  FOREIGN KEY (id_usuario) REFERENCES auth.users(id)
+  FOREIGN KEY (id_ticket, id_veterinaria) REFERENCES ticket_soporte(id_ticket, id_veterinaria)
+  FOREIGN KEY (adjunto, id_veterinaria) REFERENCES archivo_clinica(id_archivo, id_veterinaria)
+
+ticket_soporte
+  FOREIGN KEY (id_veterinaria) REFERENCES veterinaria(id_veterinaria)
+  FOREIGN KEY (id_usuario, id_veterinaria) REFERENCES perfilusuario(id, id_veterinaria)
+  FOREIGN KEY (adjunto, id_veterinaria) REFERENCES archivo_clinica(id_archivo, id_veterinaria)
+
+tratamiento
+  FOREIGN KEY (id_consulta, id_veterinaria) REFERENCES consulta(id_consulta, id_veterinaria) ON DELETE RESTRICT
+
+ubicacion
+  FOREIGN KEY (id_veterinaria) REFERENCES veterinaria(id_veterinaria) ON DELETE CASCADE
+
+usuario_permiso
+  FOREIGN KEY (clave) REFERENCES permiso(clave)
+  FOREIGN KEY (id_veterinaria) REFERENCES veterinaria(id_veterinaria)
+  FOREIGN KEY (id_usuario, id_veterinaria) REFERENCES perfilusuario(id, id_veterinaria) ON DELETE CASCADE
+
+vacunacion
+  FOREIGN KEY (id_mascota) REFERENCES mascota(id_mascota) ON DELETE RESTRICT
+  FOREIGN KEY (id_consulta, id_veterinaria) REFERENCES consulta(id_consulta, id_veterinaria) ON DELETE RESTRICT
+
+valoracion
+  FOREIGN KEY (id_veterinaria) REFERENCES veterinaria(id_veterinaria) ON DELETE CASCADE
+  FOREIGN KEY ("id_dueño") REFERENCES dueno(id_dueno) ON DELETE SET NULL
+
+venta_preparada
+  FOREIGN KEY (id_veterinaria) REFERENCES veterinaria(id_veterinaria)
+  FOREIGN KEY (creado_por, id_veterinaria) REFERENCES perfilusuario(id, id_veterinaria)
+
+venta_preparada_detalle
+  FOREIGN KEY (id_venta, id_veterinaria) REFERENCES venta_preparada(id_venta, id_veterinaria)
+  FOREIGN KEY (id_producto, id_veterinaria) REFERENCES producto(id_producto, id_veterinaria)
+
+veterinaria
+  FOREIGN KEY (logo_archivo) REFERENCES archivo_clinica(id_archivo)
+
+
+ANEXO C. TABLAS PÚBLICAS EXISTENTES
+
+archivo_clinica
+auditoria_plataforma
+bloqueo_medico
+cita
+cita_servicio
+compra
+compra_detalle
+consulta
+desparasitacion
+diagnostico
+documento_clinico
+dueno
+especialidad
+estudio_clinico
+experto
+historialmedico
+horario_medico
+lote_inventario
+mascota
+medico_especialidad
+metododepago
+movimiento_inventario
+movimiento_lote
+orden_recepcion
+pago
+perfilusuario
+permiso
+producto
+promocion
+proveedor
+recepcion_compra_detalle
+receta
+receta_detalle
+refugio
+rol_permiso
+servicio
+servicio_especialidad
+solicitudadopcion
+ticket_respuesta
+ticket_soporte
+tratamiento
+ubicacion
+usuario_permiso
+vacunacion
+valoracion
+venta_preparada
+venta_preparada_detalle
+veterinaria
+
+Documento preparado sin leer valores de .env, copiar expedientes personales,
+modificar lógica, cambiar datos, aplicar migraciones ni realizar commits/push.
+
+ANEXO D. REPORTES EXACTOS DE FASE 9
+
+ID | Área | Título | Permiso de entrada | Fuente RPC
+propietarios | Clientes y pacientes | Propietarios | propietarios.ver | propietarios
+pacientes | Clientes y pacientes | Pacientes | pacientes.ver | pacientes
+pacientes_frecuentes | Clientes y pacientes | Pacientes frecuentes | pacientes.ver | pacientes
+perfil_clientes | Clientes y pacientes | Perfil de clientes | propietarios.ver | propietarios
+citas | Citas y operación | Agenda de citas | citas.ver | citas
+actividad_citas | Citas y operación | Actividad de citas | citas.ver | citas
+servicios_solicitados | Citas y operación | Servicios más solicitados | citas.ver | citas
+demanda_horario | Citas y operación | Demanda por horario | citas.ver | citas
+consultas | Clínica | Consultas | consultas.ver | consultas
+diagnosticos | Clínica | Diagnósticos | diagnosticos.ver | diagnosticos
+medicamentos | Clínica | Medicamentos | recetas.ver | medicamentos
+vacunas | Clínica | Vacunas | vacunas.ver | vacunas
+desparasitaciones | Clínica | Desparasitación | desparasitacion.ver | desparasitaciones
+estudios | Clínica | Estudios clínicos | estudios.ver | estudios
+historial | Clínica | Expediente | expediente.ver | historial
+tratamientos | Clínica | Tratamientos | tratamientos.ver | tratamientos
+actividad_medico | Médicos | Actividad por médico | consultas.ver | citas
+carga_trabajo | Médicos | Carga de trabajo | citas.ver | citas
+servicios_medico | Médicos | Servicios por médico | citas.ver | citas
+ingresos | Finanzas | Ingresos registrados | pagos.ver | pagos
+pagos | Finanzas | Pagos | pagos.ver | pagos
+metodos_pago | Finanzas | Métodos de pago | pagos.ver | pagos
+servicios_ingreso | Finanzas | Servicios con mayor ingreso registrado | pagos.ver | pagos
+ticket_promedio | Finanzas | Ticket promedio | pagos.ver | pagos
+clientes_gasto | Finanzas | Clientes con mayor gasto registrado | pagos.ver | pagos
+inventario | Inventario y compras | Inventario actual | inventario.ver | inventario
+stock_bajo | Inventario y compras | Stock crítico | inventario.ver | inventario
+uso_inventario | Inventario y compras | Movimientos de consumo | inventario.movimientos | uso_inventario
+productos_comprados | Inventario y compras | Productos más comprados | compras.ver | compras
+caducidades | Inventario y compras | Lotes y caducidades | inventario.ver | caducidades
+compras | Inventario y compras | Compras | compras.ver | compras
+proveedores | Inventario y compras | Proveedores | proveedores.ver | proveedores
+ordenes | Administración | Órdenes de recepción | orden_recepcion.ver | ordenes
+servicios | Administración | Servicios | servicios.ver | servicios
+usuarios | Administración | Usuarios | usuarios.ver | usuarios
+servicios_realizados | Citas y operación | Servicios realizados | citas.ver | citas
+productos_utilizados | Inventario y compras | Productos más utilizados | inventario.movimientos | uso_inventario
+productos_vendidos | Inventario y compras | Productos más vendidos | inventario.movimientos | uso_inventario
+
+La fuente vuelve a comprobar su permiso. Por ejemplo, una entrada basada en
+citas sigue sujeta a las guardas de esa fuente aunque su etiqueta sea de médicos.
+Consultar además reportes.ver o reportes.exportar según la acción.
+
+ANEXO E. DEFAULTS EXACTOS DE LOS ROLES DE CLÍNICA
+
+medico: 36 permisos por defecto
+  citas.ver
+  consultas.crear
+  consultas.editar
+  consultas.finalizar
+  consultas.ver
+  dashboard.ver
+  desparasitacion.crear
+  desparasitacion.editar
+  desparasitacion.ver
+  diagnosticos.crear
+  diagnosticos.editar
+  diagnosticos.ver
+  estudios.crear
+  estudios.editar
+  estudios.ver
+  expediente.ver
+  horarios.ver
+  inventario.uso_clinico
+  inventario.ver
+  medicamentos.ver
+  medicos.ver
+  orden_recepcion.ver
+  pacientes.crear
+  pacientes.editar
+  pacientes.ver
+  propietarios.ver
+  recetas.crear
+  recetas.editar
+  recetas.ver
+  servicios.ver
+  tratamientos.crear
+  tratamientos.editar
+  tratamientos.ver
+  vacunas.crear
+  vacunas.editar
+  vacunas.ver
+
+recepcionista: 25 permisos por defecto
+  citas.asignar_medico
+  citas.cancelar
+  citas.crear
+  citas.editar
+  citas.ver
+  dashboard.ver
+  horarios.ver
+  inventario.entregar
+  inventario.vender
+  inventario.ver
+  medicamentos.ver
+  medicos.ver
+  orden_recepcion.procesar
+  orden_recepcion.ver
+  pacientes.crear
+  pacientes.editar
+  pacientes.ver
+  pagos.crear
+  pagos.ver
+  propietarios.crear
+  propietarios.editar
+  propietarios.ver
+  servicios.ver
+  venta_libre.preparar
+  venta_libre.ver
+
+Admin tiene las 83 claves del anexo A. Los permisos individuales pueden cambiar
+el acceso efectivo; los defaults no prueban por sí solos los permisos de una cuenta.

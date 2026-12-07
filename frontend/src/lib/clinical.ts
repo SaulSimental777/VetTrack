@@ -15,8 +15,8 @@ export interface ClinicalBundle {
   documentos_pendientes?: boolean
 }
 export interface ClosureOrder {
-  id_orden: string; id_consulta: string; id_documento: string | null; estado: string; revision: number; creado_en: string
-  contenido: { paciente: { nombre: string }; propietario: { nombre: string }; medico: { nombre: string }; servicios: { nombre: string; precio_aplicado: number }[]; productos: { nombre: string; cantidad: number }[]; proxima_cita: string | null; observaciones_administrativas: string | null }
+  id_orden: string; estado_cobro?: string; id_consulta: string; id_documento: string | null; estado: string; revision: number; creado_en: string
+  contenido: { productos_aplicados?: { nombre: string; cantidad: number; subtotal: number }[]; paciente: { nombre: string }; propietario: { nombre: string }; medico: { nombre: string }; servicios: { nombre: string; precio_aplicado: number }[]; productos: { nombre: string; cantidad: number; entregar?: boolean; presentacion?: string | null; concentracion?: string | null }[]; proxima_cita: string | null; observaciones_administrativas: string | null }
 }
 export interface ClinicalField { key: string; label: string; type?: 'text' | 'textarea' | 'number' | 'date' | 'select'; required?: boolean; options?: [string, string][]; max?: number; step?: string }
 export const clinicalSections: { kind: ClinicalKind; key: 'diagnosticos' | 'tratamientos' | 'vacunas' | 'desparasitaciones' | 'estudios'; module: string; label: string; fields: ClinicalField[] }[] = [
@@ -28,14 +28,14 @@ export const clinicalSections: { kind: ClinicalKind; key: 'diagnosticos' | 'trat
 ]
 export const coreFields: ClinicalField[] = [
   { key: 'motivo_consulta', label: 'Motivo de consulta', type: 'textarea', required: true }, { key: 'anamnesis', label: 'Anamnesis', type: 'textarea' }, { key: 'exploracion_fisica', label: 'Exploración física', type: 'textarea' },
-  { key: 'temperatura', label: 'Temperatura (°C)', type: 'number', step: '0.01', max: 69.99 }, { key: 'frecuencia_cardiaca', label: 'Frecuencia cardiaca', type: 'number', step: '1', max: 500 }, { key: 'frecuencia_respiratoria', label: 'Frecuencia respiratoria', type: 'number', step: '1', max: 400 },
-  { key: 'mucosas', label: 'Mucosas' }, { key: 'trc', label: 'TRC' }, { key: 'peso', label: 'Peso (kg)', type: 'number', step: '0.001', max: 99999 }, { key: 'observaciones', label: 'Observaciones', type: 'textarea' }, { key: 'pronostico', label: 'Pronóstico', type: 'textarea' }, { key: 'indicaciones', label: 'Indicaciones generales', type: 'textarea' },
-  { key: 'proxima_cita', label: 'Próxima cita sugerida', type: 'date' }, { key: 'observaciones_administrativas', label: 'Observaciones administrativas para recepción', type: 'textarea' },
+  { key: 'temperatura', label: 'Temperatura (°C)', type: 'number', step: '0.01', max: 69.99 }, { key: 'frecuencia_cardiaca', label: 'Frecuencia cardiaca (lpm)', type: 'number', step: '1', max: 500 }, { key: 'frecuencia_respiratoria', label: 'Frecuencia respiratoria (rpm)', type: 'number', step: '1', max: 400 },
+  { key: 'mucosas', label: 'Mucosas' }, { key: 'trc', label: 'TRC (segundos)' }, { key: 'peso', label: 'Peso (kg)', type: 'number', step: '0.001', max: 99999 }, { key: 'observaciones', label: 'Observaciones', type: 'textarea' }, { key: 'indicaciones', label: 'Indicaciones para el cuidado en casa', type: 'textarea' },
+  { key: 'proxima_cita', label: 'Próxima cita sugerida', type: 'date' },
 ]
 export const medicationFields: ClinicalField[] = [
   { key: 'nombre_medicamento', label: 'Medicamento', required: true }, { key: 'principio_activo', label: 'Principio activo' }, { key: 'concentracion', label: 'Concentración' }, { key: 'presentacion', label: 'Presentación' },
   { key: 'dosis', label: 'Dosis', required: true }, { key: 'frecuencia', label: 'Frecuencia', required: true }, { key: 'duracion', label: 'Duración', required: true }, { key: 'via_administracion', label: 'Vía de administración', required: true },
-  { key: 'cantidad', label: 'Cantidad', type: 'number', step: '0.001', required: true }, { key: 'grupo_prescripcion', label: 'Grupo de prescripción', type: 'select', required: true, options: [['no_clasificado', 'Sin clasificar'], ['I', 'Grupo I · cuantificada autorizada'], ['II', 'Grupo II · receta simple'], ['III', 'Grupo III · libre venta']] },
+  { key: 'cantidad', label: 'Cantidad a entregar (unidades de inventario)', type: 'number', step: '0.001', required: true }, { key: 'grupo_prescripcion', label: 'Grupo de prescripción', type: 'select', required: true, options: [['no_clasificado', 'Sin clasificar'], ['I', 'Grupo I · cuantificada autorizada'], ['II', 'Grupo II · receta simple'], ['III', 'Grupo III · libre venta']] },
   { key: 'tiempo_retiro', label: 'Tiempo de retiro cuando aplique' }, { key: 'indicaciones', label: 'Indicaciones', type: 'textarea' },
 ]
-export const documentLabels: Record<string, string> = { nota_consulta: 'Nota de Consulta Veterinaria', plan_tratamiento: 'Plan de Tratamiento', orden_recepcion: 'Orden de Cierre a Recepción', receta_simple: 'Receta Médica Veterinaria Simple' }
+export const documentLabels: Record<string, string> = { nota_consulta: 'Nota de Consulta Veterinaria', plan_tratamiento: 'Plan de Tratamiento', orden_recepcion: 'Orden de cobro', receta_simple: 'Receta Médica Veterinaria Simple' }

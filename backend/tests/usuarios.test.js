@@ -431,7 +431,7 @@ test('permission PUT supports null removal and an empty mapping restores the rol
   }
 })
 
-test('permission PUT rejects unknown keys, nonboolean overrides, reserved permission and admin overrides', async () => {
+test('permission PUT rejects unknown keys, nonboolean overrides and reserved non-admin grants', async () => {
   for (const overrides of [{ 'invented.permission': true }, { 'pacientes.ver': 'true' }, { 'usuarios.permisos': true }]) {
     guard('usuarios.permisos')
     planCatalog()
@@ -441,9 +441,44 @@ test('permission PUT rejects unknown keys, nonboolean overrides, reserved permis
     assert.equal(state.planned.length, 0)
   }
   guard('usuarios.permisos', profile({ rol: 'admin' }))
+  planCatalog()
+  plan('rpc', 'vettrack_permisos_usuario', { data: { ...permisos, rol: 'admin' }, error: null })
   const res = response()
-  await handlers.actualizarPermisos(request({}), res)
-  assert.equal(res.statusCode, 409)
+  await handlers.actualizarPermisos(request({ 'pacientes.eliminar': false }), res)
+  assert.equal(res.statusCode, 200)
+  assert.equal(state.planned.length, 0)
+})
+
+test('non-admin permission managers remain blocked even with a gifted functional key', async () => {
+  for (const rol of ['medico', 'recepcionista']) {
+    for (const handler of ['obtenerPermisos', 'actualizarPermisos', 'obtenerGobierno']) {
+      const res = response()
+      await handlers[handler](request({}, { clinicAccess: { id: actor, id_veterinaria: tenant, activo: true, rol, permisos: ['usuarios.ver', 'usuarios.permisos'] } }), res)
+      assert.equal(res.statusCode, 403)
+      assert.equal(state.calls.length, 0)
+    }
+  }
+})
+
+test('primary-admin authorization failure stops before any privileged Auth call', async () => {
+  for (const handler of ['obtenerPermisos', 'actualizarPermisos', 'editarUsuario', 'cambiarPassword', 'cambiarEstado']) {
+    plan('rpc', 'vettrack_autorizar_usuario', { data: null, error: { code: '42501', message: 'Solo el administrador principal puede administrar esta cuenta.' } })
+    const res = response()
+    await handlers[handler](request(handler==='editarUsuario'?body():handler==='cambiarPassword'?{nuevaPassword:'Vettrack1'}:handler==='cambiarEstado'?{activo:false}:{}), res)
+    assert.equal(res.statusCode, 403)
+    assert.equal(state.planned.length, 0)
+    assert.ok(state.calls.every(call => call.kind !== 'auth'))
+  }
+})
+
+test('governance metadata comes from a tenant-scoped JWT RPC without Auth data', async () => {
+  const data = { administrador_principal_id: actor, administradores_funcionales: 2 }
+  plan('rpc', 'vettrack_gobierno_usuarios', { data, error: null })
+  const res = response()
+  await handlers.obtenerGobierno(request(), res)
+  assert.equal(res.statusCode, 200)
+  assert.deepEqual(res.body, data)
+  assert.equal(state.planned.length, 0)
 })
 
 test('specialty listing is tenant-scoped and mutations use only the JWT RPC', async () => {

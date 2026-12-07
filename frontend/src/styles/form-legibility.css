@@ -1,0 +1,75 @@
+/* Shared editable controls only: leave navigation and page typography intact. */
+body :is(.users-field,.form-group,.paciente-fields) label,
+body .modal-body .form-group label {
+  font-size:.95rem;
+  line-height:1.4;
+}
+body :is(.users-field,.form-group,.paciente-fields) :is(input:not([type=checkbox]):not([type=radio]),select,textarea) {
+  box-sizing:border-box;
+  min-width:0;
+  max-width:100%;
+  font-size:1rem;
+  line-height:1.4;
+  padding-block:7px;
+}
+body :is(.users-field,.form-group,.paciente-fields) :is(input:not([type=checkbox]):not([type=radio]),select) {
+  min-height:42px;
+}
+body :is(.users-field,.form-group,.paciente-fields) :is(input,textarea)::placeholder {
+  font-size:1rem;
+}
+body :is(.users-field,.form-group) :is(.users-help,small),
+body :is(.clinical-inline-editor,.operations-form-section) > .users-help {
+  font-size:.9rem;
+  line-height:1.45;
+}
+body :is(.users-field,.form-group) { min-width:0; }
+body .users-field { gap:6px; }
+body .users-form-grid,body .paciente-fields .form-row {
+  row-gap:12px;
+  column-gap:16px;
+  align-items:start;
+}
+body .modal-body .form-group { margin-bottom:14px; }
+body :is(.users-field,.form-group) textarea {
+  min-height:72px;
+  height:88px;
+  line-height:1.5;
+  resize:vertical;
+}
+body .users-field textarea:is([id*="anamnesis"],[id*="exploracion"],[id*="indicaciones"],[id*="observaciones"],#rx-instructions) {
+  min-height:96px;
+  height:96px;
+}
+body .clinical-workspace .users-form-grid > .operations-wide-field {
+  grid-column:auto;
+}
+body #clinical-evaluacion .users-field:has(#clinical-motivo_consulta),
+body #clinical-evaluacion .users-field:has(#clinical-observaciones) {
+  grid-column:1 / -1;
+}
+body #clinical-motivo_consulta { height:72px; }
+body .clinical-workspace .users-form-grid { margin-bottom:14px; }
+body .clinical-inline-editor .users-dialog-body { padding:16px 0; }
+body .clinical-inline-editor .users-dialog-footer { padding:12px 0; }
+body :is(.users-dialog,.dueno-modal) :is(.users-dialog-body,.modal-body) {
+  padding-block:18px;
+}
+body :is(.users-dialog-footer,.modal-footer) {
+  position:sticky;
+  bottom:0;
+  z-index:2;
+}
+@media(min-width:1280px) {
+  body #clinical-evaluacion .users-form-grid { grid-template-columns:repeat(6,minmax(0,1fr)); }
+  body #clinical-evaluacion .users-field { grid-column:span 2; }
+  body #clinical-evaluacion .users-field:has(#clinical-anamnesis),
+  body #clinical-evaluacion .users-field:has(#clinical-exploracion_fisica) { grid-column:span 3; }
+  body #clinical-evaluacion .users-field:has(#clinical-motivo_consulta),
+  body #clinical-evaluacion .users-field:has(#clinical-observaciones) { grid-column:1 / -1; }
+}
+@media(max-width:600px) {
+  body .clinical-workspace .users-form-grid { grid-template-columns:minmax(0,1fr); }
+  body .clinical-workspace .users-form-grid > .users-field { grid-column:1 / -1; }
+  body :is(.users-field,.form-group,.paciente-fields) :is(input:not([type=checkbox]):not([type=radio]),select) { min-height:44px; }
+}

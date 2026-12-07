@@ -1,0 +1,358 @@
+VETTRACK — CORRECCIONES DE STOCK, VENTAS Y REPORTES
+6 de diciembre de 2026 — America/Tijuana
+Entorno: Frontend local + Backend local + Supabase remoto.
+Proyecto autorizado: VetTrack / yugbrcyrztwksiewzuvy.
+Rama: feature/consulta-expediente-cobro
+HEAD: c7c8ed50cdd6cc2cd4182bc1e9d08ba54982a57e
+
+1. CAUSA EXACTA DE «0 50 / 0 60»
+Confirmada mediante lectura del Supabase real:
+  Costal de croquetas: stock_actual=0, unidad='50', cero lotes y cero movimientos.
+  croquetas: stock_actual=0, unidad='60', cero lotes y cero movimientos.
+El frontend concatenaba stock_actual y unidad sin etiquetas. «50» y «60» no
+eran saldos físicos ni disponibles: eran el texto del campo unidad.
+La captura anterior permitía introducir un número como unidad y no aclaraba
+que la existencia inicial se registra por otro flujo.
+
+2. CAUSA DE «EXISTENCIAS INSUFICIENTES»
+Para esos dos productos el guard operaba correctamente: se intentaban vender
+5 unidades de un saldo real 0. No hubo entrada/ajuste que registrara +50/+60.
+No se atribuye ese rechazo a FEFO ni se ignoran controles para evitar el error.
+No se transformaron esos textos en stock real ni se insertaron movimientos.
+
+3. STOCK SIN LOTE
+Se reutiliza el mecanismo existente: sin filas de lote_inventario, inv_move_lotes
+usa el saldo real de producto, bajo bloqueo y movimiento idempotente.
+Se añadió una proyección común de disponibilidad para Inventario/Punto de Venta.
+Prueba local real: ajuste +50, venta 5, saldo 45, un movimiento venta -5 con
+anterior=50/nuevo=45 y un pago; ningún lote ni caducidad artificial.
+El caso ya era soportado por el motor; ahora se verifica explícitamente y no se
+confunde la unidad con el saldo en UI/API.
+
+4. STOCK CON LOTES / FEFO
+No se reescribió inv_move_lotes ni se cambió su selección FEFO.
+Disponibilidad: solo lotes activos, con saldo positivo y fecha vigente o sin
+fecha cuando corresponde a los saldos sin lote ya contemplados por el sistema.
+Caducados e inactivos no contribuyen. Los saldos previos/sin lote existentes se
+conservan. Una inconsistencia entre saldo de lotes y físico se muestra para
+revisión y no se presenta como disponibilidad vendible.
+Comprobadas selección por caducidad, rechazo por saldo vigente insuficiente y
+rollback sin pago/movimiento parcial. Clínico continúa permitiendo fracciones.
+
+5. EXISTENCIAS EN UI Y DTO
+Inventario muestra «Disponible: N», «Físico: N» y «Unidad: texto» separados.
+Para unidad inválida muestra «Revisar unidad: 50/60». También muestra motivos
+de indisponibilidad y condición de uso interno cuando corresponde.
+Punto de Venta muestra disponibilidad y unidad explícitas en el selector y el
+detalle del producto. Ver lotes explica el saldo sin control por lote.
+DTO: stock_actual compatible, stock_fisico, stock_disponible, stock_vendible,
+stock_no_disponible, control_lotes, unidad_valida, venta_fraccionable y motivo.
+stock_disponible es saldo físico utilizable; la venta también está sujeta a
+venta_habilitada, clasificación del medicamento, receta válida y permisos.
+Stock crítico/alertas emplean disponibilidad cuando está disponible en el DTO.
+No se concatenan números con la unidad sin etiqueta.
+
+6. CANTIDADES ENTERAS / DIVISIBLES
+Se reutiliza producto.unidad; no se añadió una columna ni se alteraron los
+tipos numéricos del inventario. Las unidades físicas como pieza, caja, costal,
+paquete, botella o unidad se venden en enteros positivos: mínimo 1, step 1.
+Se rechazan 0, negativos, vacío, NaN, 1.5 y 5.005 para unidades indivisibles.
+Unidades de medida reconocidas (ml, cc, l, g, kg, mg, mcg, dosis, m, cm y sus
+nombres equivalentes) permiten hasta tres decimales, según su unidad registrada.
+Las unidades desconocidas se consideran indivisibles; una unidad solo numérica
+se identifica como inválida y no se acepta en nuevas altas/ediciones.
+Frontend valida selector, carrito y productos adicionales. Backend consulta la
+unidad desde el producto del tenant autenticado, sin confiar en una unidad
+enviada por el navegador. SQL valida captura comercial y entrega/cobro final.
+No se convierten automáticamente dosis, tabletas, cajas ni inventario clínico.
+
+7. AGRUPACIÓN VISUAL
+Tres contenedores con borde suave, fondo y separación:
+  Catálogo: Medicamentos, Insumos, Productos de venta.
+  Existencias: Stock/lotes, Caducidades.
+  Historial: Movimientos, sujeto a permiso efectivo.
+Se apilan en pantallas pequeñas. Se mantienen identidad, botones y colores.
+
+8. EXCEL DE VENTAS
+Botón Exportar Excel usando ExportExcelButton y la infraestructura de reportes.
+Respeta reportes.exportar y permisos de ventas/inventario/pagos.
+Se añadieron filtros de búsqueda, fechas, estado y origen de venta en Ventas.
+El listado y Excel usan la misma selección de ventas y filtros aplicados.
+Un renglón por producto: fecha, folio comercial completo, origen, cliente cuando
+existe, producto, cantidad, precio unitario congelado, subtotal, total de venta,
+total del pago, moneda, tipo de cambio snapshot, método, usuario y estado.
+Los totales de cabecera se muestran una vez por venta, evitando sumarlos varias
+veces al tener varios productos. No se incluyen historia ni datos clínicos.
+El listado cuenta ventas; Excel detalla sus líneas, sin omitir ventas por una
+consulta diferente o por el antiguo límite silencioso de 500 ventas.
+
+9. REPORTES MODIFICADOS
+Inventario actual/stock crítico: disponibilidad, físico, unidad y saldo bloqueado.
+Movimientos de consumo (uso_inventario): solo uso_clinico, sin ventas ni entregas.
+Productos más utilizados: conserva consumo clínico separado.
+Productos más vendidos: conserva salidas físicas comerciales, excluye consumo.
+Pagos/Ingresos registrados: su fuente continúa siendo pago, sin sumar ventas otra
+vez. Compras, proveedores, productos comprados, movimientos y caducidades se
+conservan. No se tocaron pendientes ajenos de duración, UTC o paginación.
+
+10. REPORTES NUEVOS
+Finanzas → Ventas: detalle comercial por producto, mostrador y productos
+adicionales de consulta, con estado explícito.
+Finanzas → Ingresos por ventas: atribución de subtotales de productos de ventas
+pagadas; excluye servicios, uso clínico y pendientes.
+Ambos comparten la fuente SQL comercial y no representan reportes duplicados:
+uno es el detalle de operaciones y el otro su ingreso pagado por fecha.
+
+11. DISTINCIONES
+Venta de mostrador: venta_preparada sin orden clínica, pago.id_venta y movimiento
+venta. No crea propietario, paciente, cita ni consulta.
+Productos adicionales de consulta: venta vinculada a orden, pago único de esa
+orden y movimiento venta; el producto no se clasifica uso_clinico.
+Uso clínico: movimiento uso_clinico; mantiene consumo y cobro aprobados, separado
+de ventas comerciales. No se reclasifica como mostrador.
+Compra: recepción de proveedor y aumento del stock según reglas vigentes.
+Movimiento: registro físico/auditable; pagar/reintentar no crea otro descuento.
+Ingreso: pago registrado. Ingresos por ventas atribuye solo la parte de productos
+de ese pago; no se añade como un segundo ingreso al reporte general.
+Ventas históricas entregadas sin pago se distinguen expresamente y no generan
+pagos ficticios ni ingresos inventados.
+
+12. PERMISOS Y SEGURIDAD
+rol_permiso/usuario_permiso intactos, sin permisos ni roles nuevos.
+Inventario, movimientos, ventas, pagos y exportaciones mantienen sus permisos.
+Reportes de ventas: inventario.vender + inventario.ver + pagos.ver, permiso
+reportes.ver o reportes.exportar según acción, y rol administrativo de clínica.
+Una delegación aislada no convierte a Médico en cajero ni abre expediente a
+Recepción. El catálogo de reportes considera todas las dependencias efectivas.
+SQL protege el acceso directo al RPC, Tenant, usuario y clínica activos.
+Anon sin ejecución de los helpers/RPC revisados. Los delegados antiguos quedan
+sin ejecución directa para authenticated; los dispatchers guardados conservan
+su acceso necesario. RLS y grants de tablas no se modificaron.
+
+13. ARCHIVOS DE ESTE PAQUETE
+Backend:
+  backend/controllers/commerce.controller.js
+  backend/controllers/inventory.controller.js
+  backend/services/product-quantity.js (nuevo)
+  backend/services/report-catalog.js
+  backend/services/report-presentation.js
+  backend/services/reports.js
+  backend/routes/reports.routes.js
+  backend/tests/commerce.test.js
+  backend/tests/reports-http.test.js
+Frontend:
+  frontend/src/lib/product-quantity.ts (nuevo)
+  frontend/src/lib/inventory.ts
+  frontend/src/components/StockBalance.tsx (nuevo)
+  frontend/src/components/OrderProducts.tsx
+  frontend/src/pages/Inventario.tsx
+  frontend/src/pages/Ventas.tsx
+  frontend/src/pages/ReportCenter.tsx
+  frontend/src/design-system.css
+  frontend/package.json
+  frontend/tests/stock-sales-ui.cjs (nuevo)
+  frontend/tests/fixtures/commerce-browser.cjs
+SQL/documentación:
+  supabase/migrations/20261206192208_inventory_sales_reporting_corrections.sql
+  supabase/tests/stock_sales_reporting.sql (nuevo)
+  supabase/tests/run-clinical-flow-local.cjs
+  docs/CORRECCIONES_STOCK_VENTAS_REPORTES.txt (este informe)
+El árbol también conserva cambios anteriores sin commit, detallados al final.
+
+14. MIGRACIÓN NUEVA
+Archivo: 20261206192208_inventory_sales_reporting_corrections.sql
+SHA256: 062f23a56dadbc083fbe04bbfee74b2e72c92752c2bfd414154672343cc35836
+MD5 del SQL completo: c68619316ee3c3490abbeb2169ba8ebc
+Incremental, transaccional y solo de funciones/permisos de ejecución privados.
+Sin nuevas tablas/columnas, sin actualización de datos de negocio, sin sustituir
+el motor FEFO ni modificar migraciones históricas.
+Intacta 20261206050125_clinical_experience_point_of_sale.sql:
+  SHA256 58407813feb2d893023c2806a9a86c6f07ef35556a3dda0b509e7f6fbb934195
+Intacta 20261204032726_clinical_flow_prevention_billing.sql:
+  SHA256 7d3ac79de44aee67313f54c38dd35c8f1e756f99ec2aabbab72b8070f50fda8e
+
+15. RESULTADOS DE PRUEBAS
+Backend npm.cmd test: 354/354, cero fallos/omitidas.
+Frontend lint: PASS. Frontend build: PASS. Arranque Backend local: PASS.
+Frontend npm.cmd run test:ui: nueve suites PASS, incluidas las ocho existentes y
+stock-sales-ui. UI global: 452 verificaciones en ocho tamaños y cuatro roles.
+Regresión adicional phase9-ui: PASS, 112 verificaciones.
+Nueva UI: unidad numérica rechazada, corrección de unidad, ajuste +50, venta 5
+deja 45, enteros en selector/carrito, gramos fraccionables, tres grupos con
+borde/fondo, filtros compartidos de Excel, permisos y desktop/tablet/móvil.
+Backend Excel real: carga del XLSX, columnas, cantidades/precios congelados,
+moneda/FX/actor, folios, varias líneas y totales de cabecera sin duplicación.
+Vista previa y Excel usan la misma fuente/filtros. Pendientes no generan ingreso.
+Seguridad: faltas de inventario.vender/reportes.exportar/pagos.ver, Tenant ajeno,
+acceso directo HTTP/RPC y Médico con permisos delegados.
+
+SQL: node supabase/tests/run-clinical-flow-local.cjs --stock
+PostgreSQL 17 local desechable, sin .env ni conexión remota para fixtures.
+PASS de clinical, final_operations, platform_support_branding, phase9_reports,
+single_consultation_note, users_roles_permissions, tenant_isolation,
+clinic_operations_remote, inventory_lots, inventory, clinical_flow,
+clinical_flow_corrections, clinical_commerce y stock_sales_reporting.
+Las regresiones compatibles se repiten sobre el esquema final corregido.
+Se conservan documentos históricos byte a byte y los controles v4/v5/v6.
+Pruebas específicas: 50→45 sin lote, movimiento y pago únicos, FEFO temprano,
+lote vencido/inactivo excluido, DTO disponible/físico, NaN/0/negativos/fracciones,
+gramos con decimales, uso clínico 1.5 independiente, precio/FX congelados, productos
+adicionales vendidos, reportes separados, permisos efectivos y Cross-Tenant.
+Concurrencia: preventivos, reapertura/entrega, resolución/pago, reintentos de
+venta/pago, competencia por último stock y receta POS versus pago de su orden.
+Sin sobreventa, duplicación física/financiera ni deadlock en esas pruebas.
+No se modificaron pruebas para ocultar fallos ni se realizaron fixtures remotos.
+
+16. DIFF-CHECK
+git diff --check: PASS. Sin archivos preparados en el índice.
+
+17. SUPABASE
+Proyecto: VetTrack / yugbrcyrztwksiewzuvy, ACTIVE_HEALTHY.
+Aplicada una sola vez mediante apply_migration, después de pruebas locales.
+Versión registrada: 20261206194402 / inventory_sales_reporting_corrections.
+El mecanismo remoto asignó esa versión al archivo local 20261206192208.
+Registro con un bloque y MD5 exacto del SQL local. Error de aplicación: ninguno.
+10 cuerpos de funciones instaladas coinciden con la migración.
+RLS, policies, triggers y grants de tablas conservan sus huellas antes/después.
+Las 49 tablas públicas conservan exactamente conteos y contenido de sus filas.
+Incluye 6 productos, 9 movimientos, 6 lotes, 6 pagos, 1 venta histórica, 12 órdenes,
+14 consultas, 33 documentos, 10 pacientes y 15 propietarios.
+No se insertaron ni alteraron registros clínicos, pagos, compras o movimientos
+reales para probar. Las comprobaciones posteriores fueron estructurales/lectura.
+Lectura de disponibilidad real confirmó «0, unidad inválida 50/60»; no se cambió
+ningún saldo real ni unidad a partir de una interpretación de la pantalla.
+
+Advisors antes → después, sin hallazgos nuevos:
+  protección de contraseñas filtradas: 1 → 1, preexistente;
+  RPC clínica SECURITY DEFINER autenticada: 1 → 1, preexistente;
+  policies permisivas múltiples: 2 → 2, preexistentes;
+  exposición GraphQL autenticada: 25 → 25, preexistente;
+  RLS sin policies: 2 → 2, informativo preexistente;
+  FK sin índice: 19 → 19, informativo preexistente;
+  índices sin uso: 72 → 72, informativo preexistente.
+
+18. GIT STATUS
+41 archivos modificados y 46 nuevos sin seguimiento, 0 preparados en el índice.
+Incluye el trabajo previo de la rama; no se revirtió ni se hizo commit.
+
+19. RAMA
+feature/consulta-expediente-cobro
+
+20. COMMIT ACTUAL
+c7c8ed50cdd6cc2cd4182bc1e9d08ba54982a57e
+
+21. PUSH
+NO. Cero escrituras en origin/companero durante esta corrección.
+
+22. MERGE
+NO. Tampoco se creó commit.
+
+23. PENDIENTES REALES
+Los dos productos detectados continúan con existencia 0 y unidad '50'/'60'.
+Debes corregir la unidad en Inventario → Editar (por ejemplo costal/bolsa según
+la unidad física que realmente manejas) y registrar las existencias reales por
+compra recibida o ajuste justificado. No se asumió automáticamente que eran
+50/60 unidades; eso inventaría stock sin movimiento ni verificación física.
+Queda tu prueba manual con Frontend/Backend locales y Supabase remoto actualizado.
+Los recorridos de navegador usan API/Auth simulados; SQL y concurrencia se
+prueban en PostgreSQL local. En remoto se preservaron todas las filas reales.
+Se conservan los hallazgos preexistentes de Advisors. No se añadieron hosting,
+CI/CD, recetas externas ni conversiones de dosis/cajas.
+
+EVIDENCIA LOCAL TEMPORAL
+SQL nuevo/comercio: %TEMP%/vettrack-commerce-evidence-LGwQJT
+SQL clínico: %TEMP%/vettrack-flow-evidence-UEvkb0
+UI final nueva: %TEMP%/vettrack-stock-sales-browser-QB9cRd
+UI completa nueva: %TEMP%/vettrack-stock-sales-browser-ezLlxH
+UI global: %TEMP%/vettrack-ui-recovery-AP2wov
+Fase 9: %TEMP%/vettrack-phase9-browser-BzJR3j
+Sin secretos ni información clínica real en las capturas/fixtures.
+
+INVENTARIO COMPLETO DEL ÁRBOL LOCAL (incluye cambios anteriores)
+ M backend/controllers/clinical.controller.js
+ M backend/controllers/files.controller.js
+ M backend/controllers/final-operations.controller.js
+ M backend/controllers/inventory.controller.js
+ M backend/index.js
+ M backend/routes/clinical.routes.js
+ M backend/routes/final-operations.routes.js
+ M backend/routes/reports.routes.js
+ M backend/services/clinical-pdf.js
+ M backend/services/report-catalog.js
+ M backend/services/report-presentation.js
+ M backend/services/reports.js
+ M backend/tests/clinical.test.js
+ M backend/tests/final-operations.test.js
+ M backend/tests/inventory.test.js
+ M backend/tests/platform-files.test.js
+ M backend/tests/reports-http.test.js
+ M frontend/package.json
+ M frontend/src/App.tsx
+ M frontend/src/components/StatusBadge.tsx
+ M frontend/src/design-system.css
+ M frontend/src/lib/clinical.ts
+ M frontend/src/lib/files.ts
+ M frontend/src/lib/final-operations.ts
+ M frontend/src/lib/inventory.ts
+ M frontend/src/pages/Clinica.tsx
+ M frontend/src/pages/Expediente.tsx
+ M frontend/src/pages/FinalOperations.tsx
+ M frontend/src/pages/Inventario.tsx
+ M frontend/src/pages/OrdenesRecepcion.tsx
+ M frontend/src/pages/ReportCenter.tsx
+ M frontend/src/pages/Usuarios.tsx
+ M frontend/tests/clinical-ui.cjs
+ M frontend/tests/final-ux-ui.cjs
+ M frontend/tests/fixtures/platform-browser.cjs
+ M frontend/tests/global-ui.cjs
+ M frontend/tests/inventory-ui.cjs
+ M frontend/tests/platform-ui.cjs
+ M supabase/tests/inventory.sql
+ M supabase/tests/single_consultation_note.sql
+ M supabase/tests/users_roles_permissions.sql
+?? backend/controllers/clinical-flow.controller.js
+?? backend/controllers/commerce.controller.js
+?? backend/routes/commerce.routes.js
+?? backend/scripts/validate-clinical-commerce-pdfs.cjs
+?? backend/scripts/validate-clinical-flow-pdfs.cjs
+?? backend/services/clinical-pdf-v5.js
+?? backend/services/clinical-pdf-v6.js
+?? backend/services/consultation-note-v5.js
+?? backend/services/consultation-note-v6.js
+?? backend/services/payment-receipt.js
+?? backend/services/product-quantity.js
+?? backend/tests/clinical-pdf-v5.test.js
+?? backend/tests/clinical-pdf-v6.test.js
+?? backend/tests/commerce.test.js
+?? docs/20261204032726_clinical_flow_prevention_billing.final.sql.txt
+?? docs/20261204032726_clinical_flow_prevention_billing.sql.txt
+?? docs/AUDITORIA_PRE_DESPLIEGUE_FLUJO_CLINICO.txt
+?? docs/CONTEXTO_VETTRACK_PARA_CHATGPT.txt
+?? docs/CORRECCIONES_D1_D2_D3_D4_D7_FLUJO_CLINICO.txt
+?? docs/CORRECCIONES_STOCK_VENTAS_REPORTES.txt
+?? docs/VALIDACION_FINAL_PRE_DESPLIEGUE_FLUJO_CLINICO.txt
+?? docs/VALIDACION_FLUJO_CLINICO_COBRO.txt
+?? docs/VALIDACION_MEJORAS_CLINICAS_INVENTARIO_VENTAS.txt
+?? docs/VALIDACION_POST_DESPLIEGUE_FLUJO_CLINICO.txt
+?? frontend/src/components/CashFields.tsx
+?? frontend/src/components/ClinicalFlowEditor.tsx
+?? frontend/src/components/OrderProducts.tsx
+?? frontend/src/components/StockBalance.tsx
+?? frontend/src/lib/cash.ts
+?? frontend/src/lib/commerce.ts
+?? frontend/src/lib/product-quantity.ts
+?? frontend/src/pages/Ventas.tsx
+?? frontend/tests/clinical-commerce-ui.cjs
+?? frontend/tests/clinical-flow-ui.cjs
+?? frontend/tests/fixtures/clinical-flow-browser.cjs
+?? frontend/tests/fixtures/commerce-browser.cjs
+?? frontend/tests/stock-sales-ui.cjs
+?? supabase/migrations/20261204032726_clinical_flow_prevention_billing.sql
+?? supabase/migrations/20261206050125_clinical_experience_point_of_sale.sql
+?? supabase/migrations/20261206192208_inventory_sales_reporting_corrections.sql
+?? supabase/tests/clinical_commerce.sql
+?? supabase/tests/clinical_flow.sql
+?? supabase/tests/clinical_flow_corrections.sql
+?? supabase/tests/fixtures/clinical_flow_setup.sql
+?? supabase/tests/run-clinical-flow-local.cjs
+?? supabase/tests/stock_sales_reporting.sql

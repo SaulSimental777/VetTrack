@@ -61,6 +61,7 @@ module.exports=function(roles){
    if(op==='citas_explorar'){const rows=state.appointments.filter(a=>params.vista!=='pendientes'||['programada','confirmada','en_espera','en_consulta'].includes(a.estado));return json({filas:rows.slice(Number(params.offset||0),Number(params.offset||0)+50),hay_mas:rows.length>50})}
   }
   if(url.pathname==='/api/archivos'&&method==='POST'){const fid=id(++state.counter),f={...body,id_archivo:fid,estado:'pendiente',tenant:id(2),bytes:null};state.files[fid]=f;return json(fileMeta(f),201)}
+  if(url.pathname.startsWith('/api/archivos/estudio/'))return json(Object.values(state.files).filter(f=>f.categoria==='estudios_resultado'&&f.contexto_id===url.pathname.split('/').at(-1)&&f.estado==='listo').map(f=>({...fileMeta(f),creado_en:f.creado_en||'2026-12-06T18:00:00Z',cargado_por:'Admin Norte'})))
   if(url.pathname.startsWith('/api/archivos/')){const fid=url.pathname.split('/')[3],f=state.files[fid];if(!f)return json({error:'Archivo no disponible'},404);if(method==='DELETE'){delete state.files[fid];return new Response(null,{status:204})}if(binary){f.bytes=Array.from(new Uint8Array(await init.body.arrayBuffer()));f.estado='listo';return json(fileMeta(f))}if(url.pathname.endsWith('/info'))return json(fileMeta(f));return new Response(new Uint8Array(f.bytes||[]),{headers:{'Content-Type':f.mime}})}
   if(url.pathname==='/api/duenos'&&method==='GET'){
    if(url.searchParams.get('resumen')==='1'){const list=state.owners.filter(o=>!url.searchParams.get('q')||o.nombre.toLowerCase().includes(url.searchParams.get('q').toLowerCase())||state.patients.some(p=>p.id_dueno===o.id_dueno&&p.nombre.toLowerCase().startsWith(url.searchParams.get('q').toLowerCase()))).map(o=>({...o,total_pacientes:state.patients.filter(p=>p.id_dueno===o.id_dueno).length,pacientes:state.patients.filter(p=>p.id_dueno===o.id_dueno).slice(0,2)}));return json({filas:list,hay_mas:false})}return json(state.owners)
@@ -74,15 +75,24 @@ module.exports=function(roles){
   if(url.pathname==='/api/citas')return json(state.appointments.filter(a=>(!url.searchParams.get('inicio')||a.fecha_inicio>=url.searchParams.get('inicio'))&&(!url.searchParams.get('fin')||a.fecha_inicio<url.searchParams.get('fin'))))
   if(url.pathname==='/api/medicos')return json([doctor]);if(url.pathname.endsWith('/horarios'))return json(doctor.horario_hoy);if(url.pathname.endsWith('/bloqueos'))return json([])
   if(url.pathname==='/api/servicios')return json([service]);if(url.pathname==='/api/especialidades')return json([])
+  if(url.pathname==='/api/usuarios/gobierno')return json({administrador_principal_id:id(23),administradores_funcionales:1});
   if(url.pathname==='/api/usuarios')return json(state.users)
   if(url.pathname==='/api/clinica/consultas')return json(state.started?[{...bundle.consulta,paciente:'Marvin',propietario:'Jaziel',medico:doctor.nombre}]:[])
   if(url.pathname.endsWith('/iniciar')){state.started=true;return json(bundle)}
   if(url.pathname==='/api/clinica/consultas/'+id(70)&&method==='GET')return json(bundle)
   if(url.pathname==='/api/clinica/consultas/'+id(70)&&method==='PUT'){Object.assign(bundle.consulta,body);return json(bundle)}
+  if(url.pathname.includes('/flujo/estudio')){let record=bundle.estudios.find(s=>body.id&&s.id_estudio===body.id);if(record)Object.assign(record,body);else{record={...body,id_estudio:id(++state.counter),id_mascota:id(50),registrado_en:new Date().toISOString()};bundle.estudios.push(record)}return json({registro:record,consulta:bundle,ya_registrado:false})}
   if(url.pathname.includes('/registros/estudio')){bundle.estudios.push({...body,id_estudio:id(++state.counter)});return json(bundle)}
   if(url.pathname.endsWith('/finalizar')){bundle.consulta.estado='finalizada';return json(bundle)}
   if(url.pathname.endsWith('/expediente'))return json({paciente:bundle.contexto.paciente,entradas:bundle.estudios.map(s=>({id:s.id_estudio,tipo:'estudio',fecha:new Date().toISOString(),id_consulta:id(70),descripcion:s.nombre,datos:s})),hay_mas:false})
   if(url.pathname==='/api/clinica/ordenes')return json([])
+  // Read-only presentation defaults for the new module. Transaction invariants
+  // are exercised against real disposable PostgreSQL, never this browser mock.
+  if(url.pathname.startsWith('/api/ventas/')){const op=url.pathname.split('/').at(-1)
+   if(op==='catalogo')return json(state.products.filter(p=>p.venta_habilitada!==false).map(p=>({...p,venta_habilitada:true})))
+   if(op==='configuracion')return json({tipo_cambio_caja:state.settings.tipo_cambio_caja??null,metodos:[{id_metodopago:id(200),tipo:'Efectivo'},{id_metodopago:id(201),tipo:'Tarjeta'}]})
+   if(['ventas','recetas','orden_productos'].includes(op))return json([])
+  }
   if(url.pathname.startsWith('/api/inventario/')){const op=url.pathname.split('/').at(-1)
    if(op==='productos'||op==='medicamentos')return json(state.products)
    if(op==='proveedores')return json([{id_proveedor:id(110),nombre:'Proveedor Norte',activo:true}])

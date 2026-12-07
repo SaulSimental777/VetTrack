@@ -38,13 +38,13 @@ const leerCatalogo = async req => comprobarBD(await req.supabase
 const validarOverrides = async (req, overrides, rol, catalogo) => {
   if (!esObjeto(overrides)) fallar(400, 'Los permisos deben ser un objeto de claves y valores booleanos o null')
   const entradas = Object.entries(overrides)
-  if (rol === 'admin' && entradas.length) fallar(409, 'El administrador posee todos los permisos y no admite overrides')
   if (entradas.length && req.clinicAccess.rol !== 'admin') fallar(403, 'Solo un administrador puede personalizar permisos')
+  if (entradas.length && !req.clinicAccess.permisos.includes('usuarios.permisos')) fallar(403, 'No tienes permiso para personalizar permisos')
   if (entradas.some(([, valor]) => typeof valor !== 'boolean' && valor !== null)) fallar(400, 'Los permisos solo aceptan true, false o null')
   if (!entradas.length) return overrides
   const claves = new Set((catalogo || await leerCatalogo(req)).map(permiso => permiso.clave))
   if (entradas.some(([clave]) => !claves.has(clave))) fallar(400, 'Existe una clave de permiso desconocida')
-  if (overrides['usuarios.permisos'] === true) fallar(400, 'La gestión de permisos está reservada al administrador')
+  if (rol !== 'admin' && overrides['usuarios.permisos'] === true) fallar(400, 'La gestión de permisos está reservada al administrador')
   return overrides
 }
 
@@ -345,6 +345,7 @@ const representarPermisos = (catalogo, permisos) => {
 
 const obtenerPermisos = async (req, res) => {
   try {
+    if (req.clinicAccess.rol !== 'admin') fallar(403, 'Solo un administrador puede gestionar permisos')
     await autorizarTarget(req, req.params.id, 'usuarios.permisos')
     const permisos = comprobarBD(await req.supabase.rpc('vettrack_ver_permisos_usuario', { p_id: req.params.id }))
     const catalogo = await leerCatalogo(req)
@@ -354,8 +355,8 @@ const obtenerPermisos = async (req, res) => {
 
 const actualizarPermisos = async (req, res) => {
   try {
+    if (req.clinicAccess.rol !== 'admin') fallar(403, 'Solo un administrador puede gestionar permisos')
     const { perfil } = await autorizarTarget(req, req.params.id, 'usuarios.permisos')
-    if (perfil.rol === 'admin') fallar(409, 'El administrador posee todos los permisos y no admite overrides')
     const catalogo = await leerCatalogo(req)
     await validarOverrides(req, req.body, perfil.rol, catalogo)
     const permisos = comprobarBD(await req.supabase.rpc('vettrack_permisos_usuario', {
@@ -365,4 +366,10 @@ const actualizarPermisos = async (req, res) => {
   } catch (error) { return responderError(res, error) }
 }
 
-module.exports = { obtenerUsuarios, crearUsuario, editarUsuario, cambiarPassword, cambiarEstado, obtenerPermisos, actualizarPermisos }
+const obtenerGobierno = async (req, res) => {
+  try {
+    if (req.clinicAccess.rol !== 'admin') fallar(403, 'Solo un administrador puede gestionar usuarios')
+    return res.json(comprobarBD(await req.supabase.rpc('vettrack_gobierno_usuarios', {})))
+  } catch (error) { return responderError(res, error) }
+}
+module.exports = { obtenerUsuarios, crearUsuario, editarUsuario, cambiarPassword, cambiarEstado, obtenerPermisos, actualizarPermisos, obtenerGobierno }

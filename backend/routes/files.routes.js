@@ -3,6 +3,7 @@ const auth=require('../middleware/auth'),c=require('../controllers/files.control
 router.use(auth)
 router.post('/',c.prepare)
 router.post('/:id/contenido',express.raw({type:'*/*',limit:'10mb'}),c.upload)
+router.get('/estudio/:id',c.studyFiles)
 router.get('/:id',c.view)
 router.get('/:id/info',c.info)
 router.delete('/:id',c.remove)

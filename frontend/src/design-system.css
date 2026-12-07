@@ -1,4 +1,11 @@
 :root { --brand:#176345; --brand-dark:#123c2e; --brand-soft:#edf6f0; --ink:#182c25; --muted:#60756b; --line:#dce7e0; --surface:#fff; --canvas:#f4f7f5; --danger:#a43d39; --radius:14px; font-family:Arial,Helvetica,sans-serif; color:var(--ink); background:var(--canvas); }
+:root {
+ --positive-ink:#24583d; --positive-surface:#edf5ef; --positive-border:#c6ddcd;
+ --attention-ink:#785521; --attention-surface:#fbf3e2; --attention-border:#e9d6a8;
+ --negative-ink:#943f38; --negative-surface:#fbefed; --negative-border:#eacbc6;
+ --info-ink:#345f75; --info-surface:#edf3f6; --info-border:#cddfe6;
+ --neutral-ink:#5f625d; --neutral-surface:#f7f5ef; --neutral-border:#e4e0d4;
+}
 * { box-sizing:border-box; }
 body { min-width:320px; font-size:14px; line-height:1.5; }
 button,input,select,textarea { font:inherit; }
@@ -46,7 +53,7 @@ a { color:var(--brand); text-underline-offset:3px; }
 :is(.primary-button,.users-secondary-button,.secondary-button,.text-button) { min-height:40px; display:inline-flex; align-items:center; justify-content:center; gap:8px; border:1px solid transparent; border-radius:9px; padding:10px 16px; font-weight:600; font-size:13px; text-align:center; line-height:1.4; }
 .primary-button { background:var(--brand)!important; color:white!important; border-color:var(--brand)!important; box-shadow:0 3px 8px #17634512; }
 .primary-button:hover:not(:disabled) { background:#104e35!important; }
-:is(.users-secondary-button,.secondary-button,.text-button) { background:white!important; color:var(--brand)!important; border-color:var(--line)!important; }
+:is(.users-secondary-button,.secondary-button,.text-button) { background:var(--info-surface)!important; color:var(--info-ink)!important; border-color:var(--info-border)!important; }
 :is(.users-link-button,.operations-table-actions button,.dueno-actions button,.users-row-actions button) { color:var(--brand); border-radius:7px; padding:7px 9px; background:var(--brand-soft); border:1px solid transparent; font-size:12px; line-height:1.5; min-height:34px; }
 :is(.operations-table-actions button.danger,.dueno-actions button.danger,.users-row-actions button.danger) { color:var(--danger); background:#fff2f1; }
 .app :is(.users-card,.duenos-card,.panel,.stat-card) { border:1px solid var(--line); background:white; border-radius:var(--radius); box-shadow:0 3px 16px #163e2704; overflow:visible; }
@@ -113,6 +120,8 @@ input[type=checkbox] { accent-color:var(--brand); width:16px; height:16px; }
 .clinical-nav { position:sticky; top:18px; display:flex; flex-direction:column; gap:5px; }
 .clinical-nav a { padding:9px 12px; border-radius:8px; text-decoration:none; font-size:12px; color:var(--muted); background:white; border:1px solid var(--line); }
 .clinical-nav a:hover { background:var(--brand-soft); color:var(--brand); }
+.clinical-nav > div { display:flex; flex-direction:column; gap:5px; }
+.clinical-nav strong { font-size:12px; color:var(--muted); padding:8px 2px 3px; }
 .clinical-workspace section { scroll-margin-top:20px; }
 .timeline { border-left:2px solid #cce0d3; padding-left:21px; margin-left:10px; }
 .timeline article { position:relative; }
@@ -155,3 +164,55 @@ input[type=checkbox] { accent-color:var(--brand); width:16px; height:16px; }
 .owner-patient-summary { display:block; max-width:230px; white-space:normal; font-size:12px; line-height:1.6; }
 .appointment-quick-filters { display:flex; flex-wrap:wrap; gap:8px; padding:18px 20px 0; }
 @media(max-width:600px) { .file-upload { padding:12px; } .file-upload input[type=file] { width:100%; } .support-reply { padding:14px 0; } .clinic-logo-preview { width:100px; height:75px; } }
+
+.app .inventory-navigation{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:stretch}
+.app .inventory-nav-group{padding:14px;border:1px solid #dce8e1;border-radius:12px;background:#f4f8f5;min-width:0}
+.app .inventory-nav-group>strong{display:block;margin-bottom:10px;color:#285340}
+.app .inventory-nav-group .operations-actions{display:flex;flex-wrap:wrap;gap:8px}
+.app .stock-balance{display:grid;gap:4px;min-width:140px}
+.app .stock-balance span,.app .stock-balance small{display:block;color:#587064;font-size:12px}
+.app .stock-balance small{max-width:240px;white-space:normal}
+@media(max-width:900px){.app .inventory-navigation{grid-template-columns:1fr}}
+
+.app .inventory-product-alerts{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}
+.app .inventory-lot-alert{display:inline-block;border:1px solid #ead9ab;background:#fff8e7;color:#806016;border-radius:20px;font-size:11px;padding:3px 7px;white-space:nowrap}
+.app .inventory-state-filter{max-width:260px;margin-bottom:16px}
+.purchase-card { display: grid; grid-template-columns: minmax(0, 1fr) minmax(180px, 240px); gap: 24px; align-items: start; }
+.purchase-card-actions { display: flex; flex-direction: column; gap: 12px; padding-left: 20px; border-left: 1px solid #e1e9e5; }
+.purchase-card-actions .operations-actions { flex-direction: column; align-items: stretch; gap: 12px; }
+.purchase-card-actions > button { width: 100%; }
+.reception-stages { display: grid; gap: 18px; margin-top: 20px; }
+.reception-stage { padding-top: 16px; border-top: 1px solid #e1e9e5; }
+.reception-stage .operations-actions { gap: 12px; margin-top: 12px; }
+@media (max-width: 700px) { .purchase-card { grid-template-columns: 1fr; gap: 16px; } .purchase-card-actions { padding: 16px 0 0; border-left: 0; border-top: 1px solid #e1e9e5; } }
+.study-attachments { margin-top: 16px; padding-top: 12px; border-top: 1px solid #e1e9e5; }
+.clinical-history-editor { scroll-margin-top:20px; }
+@media (max-width:767px) { .clinical-history-editor { scroll-margin-top:76px; } }
+.study-attachment { display: flex; align-items: start; justify-content: space-between; gap: 16px; padding: 10px 0; }
+.study-attachment strong { overflow-wrap: anywhere; }
+@media (max-width: 700px) { .study-attachment { flex-direction: column; gap: 4px; } }
+.purchase-card-actions > .primary-button { order: -1; }
+.purchase-card-actions .operations-actions > .users-danger-button { order: 1; }
+
+/* Shared semantic hierarchy. Brand and selected/primary actions retain their green. */
+.app :is(.status-badge.success,.users-state.active) { color:var(--positive-ink); background:var(--positive-surface); }
+.app :is(.status-badge.warning,.inventory-lot-alert) { color:var(--attention-ink); background:var(--attention-surface); border-color:var(--attention-border); }
+.app :is(.status-badge.danger,.users-state.inactive) { color:var(--negative-ink); background:var(--negative-surface); }
+.app .status-badge.progress { color:var(--info-ink); background:var(--info-surface); }
+.app .status-badge.neutral { color:var(--neutral-ink); background:var(--neutral-surface); }
+.app .users-role { color:var(--info-ink); background:var(--info-surface); }
+.app .users-notice.success { color:var(--positive-ink); background:var(--positive-surface); border-color:var(--positive-border); }
+.app :is(.users-notice.error,.modal-error,.duenos-message.error) { color:var(--negative-ink); background:var(--negative-surface); border-color:var(--negative-border); }
+.app .users-notice.info { color:var(--info-ink); background:var(--info-surface); border-color:var(--info-border); }
+.app .users-notice.warning { color:var(--attention-ink); background:var(--attention-surface); border-color:var(--attention-border); }
+.app :is(.users-card-header,.duenos-card-header,.panel-header,.users-dialog-header,.users-dialog-footer) { background:var(--neutral-surface); border-color:var(--neutral-border); }
+.app :is(.operations-service-option,.operations-form-section,.inventory-nav-group) { background:var(--neutral-surface); border-color:var(--neutral-border); }
+.app .inventory-nav-group>strong { color:var(--neutral-ink); }
+.app :is(.users-table,.duenos-table) thead th { color:var(--neutral-ink); background:var(--neutral-surface); border-color:var(--neutral-border); }
+.app :is(.users-table,.duenos-table) tbody tr:hover { background:var(--info-surface); }
+.app :is(.summary-grid,.metric-link,.report-summary>div) { background:var(--info-surface); border-color:var(--info-border); }
+.app :is(.summary-grid dt,.metric-link span,.report-summary dt,.report-summary dd) { color:var(--info-ink); }
+.app .report-totals :is(span,small) { color:var(--neutral-ink); }
+.app .report-totals strong:not(.report-decrease) { color:var(--info-ink); }
+.app .report-totals .report-decrease { color:var(--negative-ink); }
+.app :is(.users-secondary-button,.secondary-button,.text-button):hover:not(:disabled) { box-shadow:inset 0 0 0 1px var(--info-ink); }

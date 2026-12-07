@@ -32,6 +32,18 @@ beforeEach(() => {
   state.permissions = ['dashboard.ver','pagos.ver','pagos.crear','orden_recepcion.procesar','reportes.ver','citas.ver','pacientes.ver','expediente.ver','vacunas.ver','desparasitacion.ver','tratamientos.ver','servicios.ver','inventario.movimientos','inventario.ver','configuracion.ver','configuracion.editar','horarios.ver']
 })
 const plan = (name, data, check, error = null) => state.plans.push({ name, data, check, error })
+test('cash inputs validate precision and currency without accepting client totals or exchange rates', async () => {
+  const body = { id_orden: id(10), id_metodopago: id(11), moneda_recibida: 'USD', monto_recibido: 50 }
+  for (const invalid of [{ monto_recibido: '50' }, { monto_recibido: -1 }, { monto_recibido: 1.001 }, { moneda_recibida: 'EUR' }, { tipo_cambio: 18 }, { total: 1 }]) assert.equal((await request('/pago_registrar', 'POST', { ...body, ...invalid })).status, 400)
+  plan('vettrack_operacion_final', { monto: 850, caja: { cambio_mxn: 60 } }, args => assert.deepEqual(args.p_datos, body))
+  assert.equal((await request('/pago_registrar', 'POST', body)).status, 200)
+})
+test('receipt download is private and uses the tenant-authorized frozen payment RPC', async () => {
+  state.permissions = []; assert.equal((await request(`/pagos/${id(12)}/recibo`)).status, 403); assert.deepEqual(state.calls, [])
+  state.permissions = ['pagos.ver']
+  plan('vettrack_operacion_final', { id_pago: id(12), monto: 850, fecha_pago: '2026-12-03T20:00:00Z', metodo_pago: 'Efectivo', caja: { moneda_recibida: 'USD', monto_recibido: 50, tipo_cambio: 18.2, equivalente_mxn: 910, cambio_mxn: 60 } }, args => assert.deepEqual(args, { p_operacion: 'recibo', p_datos: { id_pago: id(12) } }))
+  const response = await request(`/pagos/${id(12)}/recibo`); assert.equal(response.status, 200); assert.equal(response.body.subarray(0, 4).toString(), '%PDF'); assert.equal(response.headers.get('cache-control'), 'private, no-store')
+})
 const request = async (route, method = 'GET', body, token = 'valid') => {
   const r = await fetch(base + '/api/operacion' + route, { method, headers: { ...(token ? { Authorization: 'Bearer ' + token } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) })
   return { status: r.status, body: r.headers.get('content-type')?.includes('application/pdf') ? Buffer.from(await r.arrayBuffer()) : await r.json(), headers: r.headers }

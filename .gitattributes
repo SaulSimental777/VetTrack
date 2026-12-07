@@ -1,0 +1,6 @@
+# Preserve the exact bytes of these already applied migrations on every platform.
+supabase/migrations/20261204032726_clinical_flow_prevention_billing.sql -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
+supabase/migrations/20261206050125_clinical_experience_point_of_sale.sql -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
+supabase/migrations/20261206192208_inventory_sales_reporting_corrections.sql -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
+supabase/migrations/20261206230357_user_governance_inventory_lifecycle.sql -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
+supabase/migrations/20261207043010_final_clinical_reports_study_attachments.sql -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol

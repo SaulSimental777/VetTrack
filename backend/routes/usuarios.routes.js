@@ -1,11 +1,12 @@
 const express = require('express')
 const autenticarUsuario = require('../middleware/auth')
 const { loadClinicAccess, requirePermission } = require('../middleware/permissions')
-const { obtenerUsuarios, crearUsuario, editarUsuario, cambiarPassword, cambiarEstado, obtenerPermisos, actualizarPermisos } = require('../controllers/usuarios.controller')
+const { obtenerUsuarios, crearUsuario, editarUsuario, cambiarPassword, cambiarEstado, obtenerPermisos, actualizarPermisos, obtenerGobierno } = require('../controllers/usuarios.controller')
 
 const router = express.Router()
 router.use(autenticarUsuario, loadClinicAccess)
 router.get('/', requirePermission('usuarios.ver'), obtenerUsuarios)
+router.get('/gobierno', requirePermission('usuarios.ver'), obtenerGobierno)
 router.post('/', requirePermission('usuarios.crear'), crearUsuario)
 router.put('/:id', requirePermission('usuarios.editar'), editarUsuario)
 router.patch('/:id/estado', requirePermission('usuarios.desactivar'), cambiarEstado)

@@ -1,16 +1,21 @@
 const { validarCampos, validarId, texto, booleano, fecha, datoRPC, responderError, fallar } = require('./operacion.shared')
+const { validUnit } = require('../services/product-quantity')
 const documentFields = ['fecha_solicitud', 'fecha_documento', 'folio_documento', 'documento_url', 'observaciones']
 
 const specs = {
+  producto_retirar: ['inventario.editar', ['id','motivo','idempotencia']],
+  producto_reactivar: ['inventario.editar', ['id','motivo','idempotencia']],
+  producto_eliminar: ['inventario.administrar', ['id','motivo','idempotencia']],
   compra_cerrar: ['compras.administrar', ['id','estado','motivo']],
   productos: ['inventario.ver', []], medicamentos: ['medicamentos.ver', []], venta_catalogo: ['venta_libre.ver', []],
-  producto_guardar: ['inventario.crear', ['id', 'nombre', 'descripcion', 'tipo_producto', 'sku', 'unidad', 'precio_compra', 'precio_venta', 'stock_minimo', 'activo', 'principio_activo', 'concentracion', 'presentacion', 'grupo_prescripcion', 'requiere_receta', 'tiempo_retiro_default']],
+  producto_guardar: ['inventario.crear', ['id', 'nombre', 'descripcion', 'tipo_producto', 'sku', 'unidad', 'precio_compra', 'precio_venta', 'stock_minimo', 'activo', 'venta_habilitada', 'principio_activo', 'concentracion', 'presentacion', 'grupo_prescripcion', 'requiere_receta', 'tiempo_retiro_default']],
   movimientos: ['inventario.movimientos', ['id_producto']], mover: ['inventario.ajustar', ['id_producto', 'tipo', 'cantidad', 'idempotencia', 'motivo', 'referencia', 'numero_lote', 'fecha_caducidad']],
   uso_clinico: ['inventario.uso_clinico', ['id_producto', 'cantidad', 'idempotencia', 'motivo', 'id_consulta']],
   proveedores: ['proveedores.ver', []], proveedor_guardar: ['proveedores.crear', ['id', 'nombre', 'razon_social', 'rfc', 'telefono', 'correo', 'direccion', 'contacto', 'activo']],
   compras: ['compras.ver', []], compra_crear: ['compras.crear', ['id_proveedor', 'referencia', 'motivo', 'detalles', ...documentFields]], compra_recibir: ['compras.recibir', ['id', 'documento_archivo', 'recepciones', ...documentFields.filter(key => key !== 'fecha_solicitud')]],
   ventas: ['venta_libre.ver', []], venta_preparar: ['venta_libre.preparar', ['referencia', 'detalles']], venta_entregar: ['inventario.entregar', ['id']],
   receta_entregar: ['inventario.entregar', ['id_orden', 'id_detalle']],
+  receta_no_entregar: ['inventario.entregar', ['id_orden', 'id_detalle', 'motivo', 'detalle']],
   entregas_receta: ['orden_recepcion.ver', ['id_orden']],
   lotes: ['inventario.ver', ['id_producto', 'estado', 'dias']], recepciones: ['compras.ver', ['dias']],
 }
@@ -31,7 +36,7 @@ const validate = (op, body) => {
     }
     else if (key.startsWith('fecha_')) data[key] = value == null ? null : fecha(value)
     else if (['precio_compra', 'precio_venta', 'stock_minimo', 'cantidad'].includes(key)) data[key] = numeric(value, key === 'cantidad' && !(op === 'mover' && body.tipo === 'ajuste'), op === 'mover' && body.tipo === 'ajuste', key.startsWith('precio') ? 2 : 3)
-    else if (['activo', 'requiere_receta'].includes(key)) data[key] = booleano(value)
+    else if (['activo', 'requiere_receta', 'venta_habilitada'].includes(key)) data[key] = booleano(value)
     else if (key === 'recepciones') {
       if (!Array.isArray(value) || !value.length || value.length > 200) fallar(400, 'Selecciona de una a doscientas líneas de recepción.')
       data.recepciones = value.map(item => {
@@ -56,6 +61,8 @@ const validate = (op, body) => {
     compra_crear: ['id_proveedor', 'detalles'], venta_preparar: ['detalles'], compra_recibir: ['id'], venta_entregar: ['id'], receta_entregar: ['id_orden', 'id_detalle'],
   }
   if (required[op]?.some(key => data[key] == null)) fallar(400, 'Faltan datos requeridos.')
+  if (['producto_retirar','producto_reactivar','producto_eliminar'].includes(op) && (!data.id || !data.motivo || !data.idempotencia)) fallar(400, 'Selecciona el producto e indica el motivo.')
+  if (op === 'producto_guardar' && !validUnit(data.unidad)) fallar(400, 'Indica una unidad como pieza, caja, costal, ml o g. La unidad no es la cantidad en stock.')
   for (const [key, allowed] of Object.entries({ tipo_producto: ['medicamento', 'insumo', 'venta_libre'], tipo: ['entrada', 'salida', 'ajuste'], grupo_prescripcion: ['I', 'II', 'III', 'no_clasificado'] })) if (data[key] !== undefined && !allowed.includes(data[key])) fallar(400, 'Clasificación no válida.')
   if (data.correo && !/^[^\s@]+@[^\s@]+\.[^\s@.]{2,}$/.test(data.correo)) fallar(400, 'El correo no es válido.')
   if (data.cantidad === 0) fallar(400, 'La cantidad debe ser distinta de cero.')
@@ -69,6 +76,7 @@ const validate = (op, body) => {
     if (url.protocol !== 'https:' || !url.hostname || url.username || url.password) fallar(400, 'El documento debe usar una URL HTTPS válida.')
   }
   if (op === 'compra_cerrar' && (!data.id || !data.estado || !data.motivo)) fallar(400, 'Selecciona una compra pendiente e indica el motivo del cierre.')
+  if (op === 'receta_no_entregar' && (!data.id_orden || !data.id_detalle || !['propietario_no_desea', 'sin_existencia', 'otro'].includes(data.motivo) || (data.motivo === 'otro' && !data.detalle))) fallar(400, 'Selecciona la línea e indica el motivo de no entrega.')
   return data
 }
 const execute = async (req, res) => {
@@ -79,14 +87,20 @@ const execute = async (req, res) => {
     const editing = source && Object.hasOwn(source, 'id') && ['producto_guardar', 'proveedor_guardar'].includes(op)
     const permission = editing ? specs[op][0].replace('.crear', '.editar') : specs[op][0]
     if (!req.clinicAccess.permisos.includes(permission)) fallar(403, 'No tienes permiso para esta operación.')
+    if (['venta_preparar', 'venta_entregar'].includes(op) && (!req.clinicAccess.permisos.includes('inventario.vender') || !['admin', 'recepcionista'].includes(req.clinicAccess.rol))) fallar(403, 'Necesitas permiso para vender y una cuenta administrativa de clínica.')
+    if (op === 'venta_entregar') fallar(409, 'Confirma entrega y pago desde Ventas.')
     if (req.method === 'GET' && !['productos', 'medicamentos', 'venta_catalogo', 'movimientos', 'proveedores', 'compras', 'ventas', 'entregas_receta', 'lotes', 'recepciones'].includes(op)) fallar(405, 'Esta operación requiere POST.')
     const data = validate(op, source || {})
     const result = await req.supabase.rpc('vettrack_inventario', { p_operacion: op, p_datos: data })
+    const lifecycleErrors=['El producto tiene existencias o historial. Utiliza Retirar producto.','Retira el producto antes de eliminarlo definitivamente','El producto ya tiene ese estado','Usa Retirar producto o Reactivar producto e indica el motivo','Clave reutilizada con otros datos']
+    if (result.error?.code==='23514' && lifecycleErrors.includes(result.error.message)) fallar(409,result.error.message)
     if (result.error?.code === '23514' && result.error.message === 'Existencias insuficientes') fallar(409, 'Existencias insuficientes. Revisa el stock disponible.')
     if (result.error?.code === '23514' && result.error.message === 'Existencias vigentes insuficientes; hay lotes caducados o inactivos') fallar(409, 'No hay suficientes existencias vigentes. Revisa los lotes caducados o inactivos.')
     if (result.error?.code === '23514' && result.error.message === 'La recepción debe cubrir la cantidad solicitada') fallar(409, 'La suma de las cantidades recibidas debe coincidir con cada producto solicitado.')
     if (result.error?.code === '23514' && ['Solo una compra pendiente admite cierre','La compra ya está cerrada'].includes(result.error.message)) fallar(409, 'La compra ya está cerrada. Solo una compra pendiente puede recibirse, cancelarse o marcarse no recibida.')
-    return res.json(datoRPC(result))
+    const value = datoRPC(result)
+    if (op === 'receta_no_entregar') return res.json({ ...Object.fromEntries(['id_resolucion', 'id_orden', 'id_detalle', 'motivo', 'detalle', 'registrado_por', 'registrado_en'].filter(key => Object.hasOwn(value, key)).map(key => [key, value[key]])), estado_entrega: 'no_entregada' })
+    return res.json(value)
   } catch (error) { return responderError(res, error) }
 }
 module.exports = { execute }

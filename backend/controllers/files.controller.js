@@ -8,7 +8,8 @@ const resolve=async(req,client,op='archivo')=>friendlyRPC(await client.rpc('vett
 const prepare=async(req,res)=>{
  try{
   validarCampos(req.body,['categoria','contexto_id','nombre','mime','tamano']);const b=req.body
-  if(!['logo','compras','estudios','soporte'].includes(b.categoria)||!['application/pdf','image/png','image/jpeg'].includes(b.mime)||(b.categoria==='logo'&&b.mime==='application/pdf'))fallar(400,'Selecciona un formato permitido: PDF, PNG o JPG/JPEG; el logo debe ser imagen.')
+  const allowed=['application/pdf','image/png','image/jpeg',...(b.categoria==='estudios_resultado'?['application/vnd.ms-excel','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','text/csv']:[])]
+  if(!['logo','compras','estudios','soporte','vacunas','desparasitacion','estudios_resultado'].includes(b.categoria)||!allowed.includes(b.mime)||(b.categoria==='logo'&&b.mime==='application/pdf'))fallar(400,b.categoria==='estudios_resultado'?'Selecciona PDF, PNG, JPG/JPEG, XLS, XLSX o CSV.':'Selecciona un formato permitido: PDF, PNG o JPG/JPEG; el logo debe ser imagen.')
   const data={categoria:b.categoria,nombre:texto(b.nombre,'El nombre del archivo',200,true),mime:b.mime,tamano:entero(b.tamano,1,b.categoria==='logo'?5242880:10485760,'El tamaño del archivo')}
   if(b.contexto_id!=null)data.contexto_id=validarId(b.contexto_id)
   const file=friendlyRPC(await clientFor(req).rpc('vettrack_plataforma',{p_operacion:'archivo_preparar',p_datos:data}))
@@ -28,7 +29,7 @@ const upload=async(req,res)=>{
    const prior=await storage.download(file.ruta);if(prior.error||!prior.data)fallar(502,'No se pudo cargar el archivo. Puedes volver a intentar.')
    const buffer=Buffer.from(await prior.data.arrayBuffer());if(validateFile(buffer,file).sha256!==verified.sha256)fallar(409,'Ya existe otro contenido para esta selección. Reemplaza el archivo.')
   }
-  const saved=await supabaseAdmin.from('archivo_clinica').update({estado:'listo',huella_sha256:verified.sha256}).eq('id_archivo',file.id_archivo).eq('creado_por',req.user.id).eq('estado','pendiente').select('id_archivo,nombre,mime,tamano,estado').single()
+  const saved=await supabaseAdmin.from('archivo_clinica').update({estado:'listo',huella_sha256:verified.sha256,...(file.categoria==='estudios_resultado'?{vinculo_id:file.contexto_id}:{})}).eq('id_archivo',file.id_archivo).eq('creado_por',req.user.id).eq('estado','pendiente').select('id_archivo,nombre,mime,tamano,estado').single()
   if(saved.error||!saved.data)fallar(502,'El archivo se recibió pero no se pudo confirmar. Vuelve a intentar para completar la carga.')
   return res.json(publicFile(saved.data))
  }catch(error){return responderError(res,error)}
@@ -39,7 +40,8 @@ const view=async(req,res)=>{
   const result=await client.storage.from(file.bucket).download(file.ruta);if(result.error||!result.data)fallar(404,'No se pudo abrir el archivo. Intenta de nuevo.')
   const bytes=Buffer.from(await result.data.arrayBuffer())
   res.set('Content-Type',file.mime).set('Cache-Control','private, no-store').set('X-Content-Type-Options','nosniff')
-  res.set('Content-Disposition',`inline; filename*=UTF-8''${encodeURIComponent(file.nombre)}`).set('Content-Security-Policy',"sandbox; default-src 'none'")
+  const disposition=req.query.descargar==='1'||!['application/pdf','image/png','image/jpeg'].includes(file.mime)?'attachment':'inline'
+  res.set('Content-Disposition',`${disposition}; filename*=UTF-8''${encodeURIComponent(file.nombre)}`).set('Content-Security-Policy',"sandbox; default-src 'none'")
   return res.send(bytes)
  }catch(error){return responderError(res,error)}
 }
@@ -55,4 +57,7 @@ const remove=async(req,res)=>{
   return res.status(204).end()
  }catch(error){return responderError(res,error)}
 }
-module.exports={prepare,upload,view,remove,info}
+const studyFiles=async(req,res)=>{
+ try{validarCampos(req.query,[]);return res.json(friendlyRPC(await clientFor(req).rpc('vettrack_archivos_estudio',{p_id:validarId(req.params.id)})))}catch(error){return responderError(res,error)}
+}
+module.exports={prepare,upload,view,remove,info,studyFiles}

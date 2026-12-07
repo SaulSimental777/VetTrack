@@ -57,6 +57,7 @@ deadline.unref();
       if(url.pathname==='/auth/v1/token'){current={id:id(21),email:'medico@example.test',app_metadata:{},user_metadata:{},aud:'authenticated',role:'authenticated',created_at:new Date().toISOString()};return json(session(current))}
       if(url.pathname==='/auth/v1/user')return json(current);
       if(url.pathname==='/api/sesion')return json({id:id(21),id_veterinaria:id(2),nombre:'MVZ Prueba',telefono:null,rol:state.role,activo:true,nombre_veterinaria:'Clínica Prueba',permisos:['citas.ver','pacientes.ver','servicios.ver','orden_recepcion.ver',...(state.role==='medico'?clinical:['orden_recepcion.procesar','inventario.entregar'])]});
+      if(url.pathname==='/api/ventas/orden_productos')return json([]);
       if(url.pathname==='/api/inventario/medicamentos')return json([{id_producto:id(200),nombre:'Medicina inventario',tipo_producto:'medicamento',unidad:'unidad',stock_actual:state.stock,activo:true,grupo_prescripcion:'II'}]);
       if(url.pathname==='/api/inventario/uso_clinico'){state.stock-=body.cantidad;return json({})}
       if(url.pathname==='/api/inventario/entregas_receta')return json([{id_detalle:id(201),nombre:'Medicina inventario',id_producto:id(200),cantidad:1,stock_actual:state.stock,entregada:!!state.delivered,grupo_prescripcion:'II'}]);
@@ -74,7 +75,7 @@ deadline.unref();
       if(url.pathname.includes('/documentos/')){state.downloads++;return new Response('%PDF-1.4\nMock browser download\n%%EOF',{headers:{'Content-Type':'application/pdf'}})}
       if(url.pathname.endsWith('/expediente'))return json({paciente:bundle.contexto.paciente,entradas:[{id:id(70),tipo:'consulta',fecha:'2030-01-07T17:00:00Z',id_consulta:id(70),descripcion:bundle.consulta.motivo_consulta,datos:bundle.consulta},{id:id(81),tipo:'diagnostico',fecha:'2030-01-07T17:00:00Z',id_consulta:id(70),descripcion:'Diagnóstico de prueba',datos:{tipo:'definitivo',descripcion:'Diagnóstico de prueba'}}],hay_mas:false});
       if(url.pathname==='/api/clinica/ordenes')return json(order?[order]:[]);
-      if(url.pathname.endsWith('/procesar')){order.estado='procesada';return json(order)}
+      if(url.pathname.endsWith('/procesar')){order.estado='procesada';order.estado_cobro='lista_para_pago';return json(order)}
       state.unknown.push(method+' '+url.pathname);throw Error('Missing clinical mock');
     };
   })();` });
@@ -88,27 +89,29 @@ deadline.unref();
   await cdp('Page.navigate',{url:base+'/#/clinica'});
   await until(()=>text('Iniciar sesión'),'login');await fill('input[type=email]','medico@example.test');await fill('input[type=password]','Ficticia123!');await click('Iniciar sesión');
   await until(()=>text('Iniciar consulta'),'assigned appointments');await click('Iniciar consulta');await until(()=>text('Consulta · Tornado'),'consultation open');
+  for(const temperature of ['38','38.2','38.5','38.66','39.1','40.25']){await fill('#clinical-temperatura',temperature);assert.equal(await evaluate('document.querySelector("#clinical-temperatura").checkValidity()'),true)}
+  await fill('#clinical-temperatura','38.66');await fill('#clinical-frecuencia_cardiaca','92');await fill('#clinical-frecuencia_respiratoria','24');await fill('#clinical-trc','1.5');await fill('#clinical-peso','20');
   await fill('#clinical-motivo_consulta','Dolor de pata');await fill('#clinical-anamnesis','Información clínica privada');
   await section('Diagnósticos');await until(()=>evaluate('document.querySelector("#clinical-diagnostico textarea")!==null'),'diagnosis editor');await fill('#clinical-diagnostico textarea','Diagnóstico de prueba');await select('#clinical-diagnostico select','definitivo');await click('Guardar cambios');await until(()=>text('Diagnóstico de prueba'),'diagnosis saved');
   assert.equal(await evaluate('document.querySelector("#clinical-anamnesis").value'),'Información clínica privada');
   await section('Tratamientos');await until(()=>evaluate('document.querySelector("#clinical-tratamiento textarea")!==null'),'treatment editor');await fill('#clinical-tratamiento textarea','Tratamiento de prueba');await click('Guardar cambios');await until(()=>text('Tratamiento de prueba'),'treatment saved');
-  await click('Registrar aplicación');await until(()=>evaluate('document.querySelector("#stock-product")?.getAttribute("role")==="combobox"'),'clinical inventory catalog');await select('#stock-product','00000000-0000-4000-8000-000000000200');await fill('#stock-reason','Producto aplicado físicamente');await click('Confirmar movimiento');await until(()=>evaluate('!document.querySelector("dialog[open]")'),'clinical usage saved');assert.equal(await evaluate('window.__clinicalSmoke.stock'),9);
+  await click('Registrar aplicación');await until(()=>evaluate('document.querySelector("#stock-product")?.getAttribute("role")==="combobox"'),'clinical inventory catalog');await select('#stock-product','00000000-0000-4000-8000-000000000200');await fill('#stock-reason','Producto aplicado físicamente');await click('Confirmar uso clínico');await until(()=>evaluate('!document.querySelector("dialog[open]")'),'clinical usage saved');assert.equal(await evaluate('window.__clinicalSmoke.stock'),9);
   await click('Registrar receta');await until(()=>evaluate('document.querySelector("#rx-0-nombre_medicamento")!==null'),'prescription editor');
   const medication=async n=>{for(const [field,value] of Object.entries({nombre_medicamento:'Medicamento '+n,dosis:'Dosis del MVZ',frecuencia:'Frecuencia del MVZ',duracion:'Duración del MVZ',via_administracion:'Vía del MVZ'}))await fill('#rx-'+n+'-'+field,value)};
   await until(()=>evaluate('document.querySelector("#rx-product-0")?.getAttribute("role")==="combobox"'),'optional inventory link');await select('#rx-product-0','00000000-0000-4000-8000-000000000200');await evaluate('document.querySelector("#clinical-receta input[type=checkbox]").click()');await medication(0);await select('#rx-0-grupo_prescripcion','I');assert.equal(await text('Este medicamento requiere receta médica cuantificada autorizada.'),true);await select('#rx-0-grupo_prescripcion','II');await click('Agregar medicamento');await medication(1);await select('#rx-1-grupo_prescripcion','III');await click('Guardar receta');await until(()=>text('Medicamento 1'),'prescription saved');assert.equal(await evaluate('window.__clinicalSmoke.stock'),9);assert.equal(await evaluate('window.__clinicalSmoke.requests.find(r=>r.path.endsWith("/registros/receta")).body.detalles[0].id_producto'),'00000000-0000-4000-8000-000000000200');
   await select('#clinical-service','00000000-0000-4000-8000-000000000031');await click('Agregar servicio');await until(()=>text('Radiografía'),'additional service');
-  await click('Finalizar consulta');await until(()=>text('Confirmar finalización'),'finish confirmation');await click('Confirmar finalización');await until(()=>text('Finalizada'),'consultation completed');
+  await click('Finalizar consulta');await until(()=>text('Confirmar finalización'),'finish confirmation');assert.equal(await text('se generará la Nota de Consulta'),true);assert.equal(await text('no se emitirá receta simple'),false);await click('Confirmar finalización');await until(()=>text('Finalizada'),'consultation completed');
   assert.equal(await evaluate('document.querySelector("#clinical-anamnesis").matches(":disabled")'),true);
-  assert.equal(await evaluate('[...document.querySelectorAll("button")].filter(b=>b.textContent.includes("Descargar PDF")).length'),4);
+  assert.equal(await evaluate('[...document.querySelectorAll("button")].filter(b=>b.textContent.includes("Descargar PDF")).length'),1);
   await click('Nota de Consulta Veterinaria');await until(()=>evaluate('window.__clinicalSmoke.downloads===1'),'automatic document download');
   await evaluate('location.hash="/expediente?paciente=00000000-0000-4000-8000-000000000050"');await until(()=>text('Historial longitudinal'),'history page');await until(()=>text('Diagnóstico de prueba'),'chronological record');
-  await evaluate('window.__clinicalSmoke.role="recepcionista";window.dispatchEvent(new Event("vettrack:access-changed"));location.hash="/ordenes-recepcion"');await until(()=>text('Marcar procesada'),'administrative closure');
+  await evaluate('window.__clinicalSmoke.role="recepcionista";window.dispatchEvent(new Event("vettrack:access-changed"));location.hash="/ordenes-recepcion"');await until(()=>text('Registrar revisión de cobro'),'administrative closure');
   assert.equal(await text('Información clínica privada'),false);assert.equal(await text('Diagnóstico de prueba'),false);
   await click('Revisar entregas');await until(()=>text('Confirmar entrega física'),'prescription delivery dialog');await evaluate('window.confirm=()=>true');await click('Confirmar entrega física');await until(()=>text('Entregada'),'prescription delivered');assert.equal(await evaluate('window.__clinicalSmoke.stock'),8);await evaluate('document.querySelector("dialog .users-close").click()');
-  await click('Descargar orden PDF');await until(()=>evaluate('window.__clinicalSmoke.downloads===2'),'administrative PDF download');await click('Marcar procesada');await until(()=>text('Procesada'),'order processed');
+  assert.equal(await text('Descargar orden PDF'),false);await click('Registrar revisión de cobro');await until(()=>text('Lista para pago'),'order processed');
   const screenshot=await cdp('Page.captureScreenshot',{format:'png',captureBeyondViewport:true});fs.writeFileSync(path.join(temp,'clinical-reception.png'),Buffer.from(screenshot.data,'base64'));
   await evaluate('location.hash="/clinica"');await until(()=>text('403'),'reception route guard');
   assert.deepEqual(await evaluate('window.__clinicalSmoke.unknown'),[]);assert.deepEqual(exceptions,[]);
-  console.log('PASS clinical browser: assigned consultation, preserved unsaved core notes, diagnoses/treatments, multi-medication Group I warning, additional service, finish, four PDFs, longitudinal record, reception privacy/order/PDF and route guard.');
+  console.log('PASS clinical browser: assigned consultation, preserved unsaved core notes, diagnoses/treatments, multi-medication Group I warning, additional service, finish, single consultation PDF, longitudinal record, internal reception order without PDF and route guard.');
   console.log('Screenshot: '+path.join(temp,'clinical-reception.png'));
 })().catch(async error=>{if(diagnose)console.error(JSON.stringify(await diagnose()));console.error(error.stack||error);process.exitCode=1;}).finally(()=>{clearTimeout(deadline);ws?.close();for(const child of children)child.kill();});

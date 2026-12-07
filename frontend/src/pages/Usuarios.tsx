@@ -1,3 +1,5 @@
+import { useOperationResource } from '../lib/operations'
+import { ExportExcelButton } from '../components/ExportExcelButton'
 import { StatusBadge } from '../components/StatusBadge'
 import { useEffect, useId, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
@@ -34,13 +36,15 @@ const moduleLabels: Record<string, string> = {
   citas: 'Citas', consultas: 'Consultas', expediente: 'Expediente', diagnosticos: 'Diagnósticos',
   recetas: 'Recetas', servicios: 'Servicios', horarios: 'Horarios', inventario: 'Inventario',
   proveedores: 'Proveedores', compras: 'Compras', pagos: 'Pagos', reportes: 'Reportes', configuracion: 'Configuración',
-  orden_recepcion: 'Órdenes de recepción', venta_libre: 'Venta libre', medicos: 'Médicos',
+  orden_recepcion: 'Órdenes de cobro', venta_libre: 'Venta libre', medicos: 'Médicos',
   tratamientos: 'Tratamientos', vacunas: 'Vacunas', desparasitacion: 'Desparasitación', estudios: 'Estudios',
   usuario_permiso: 'Permisos de usuario', venta_preparada: 'Venta preparada', medico_especialidad: 'Especialidades médicas',
 }
+const friendlyPermission:Record<string,string>={'inventario.ver':'Ver inventario','inventario.crear':'Crear productos','inventario.editar':'Editar y retirar productos','inventario.ajustar':'Ajustar inventario','inventario.movimientos':'Ver movimientos de inventario','inventario.uso_clinico':'Usar productos durante consulta','inventario.entregar':'Entregar productos autorizados','inventario.vender':'Realizar ventas','inventario.administrar':'Administrar inventario','venta_libre.ver':'Ver ventas preparadas anteriores','venta_libre.preparar':'Preparar ventas anteriores','usuarios.permisos':'Gestionar permisos de usuarios'}
 const permissionLabel = (text: string) => text
   .replace(/\b[a-z]+(?:_[a-z]+)+\b/gi, key => moduleLabels[key.toLowerCase()] || key.replaceAll('_', ' '))
   .replace(/\bdashboard\b/gi, 'Inicio')
+  .replace(/órdenes (?:de recepción|administrativas(?: de recepción)?)/gi, 'órdenes de cobro')
 const passwordHelp = 'Mínimo 8 caracteres, con mayúscula, minúscula y número.'
 const strongPassword = (value: string) => [...value].length >= 8 && /\p{Lu}/u.test(value) && /\p{Ll}/u.test(value) && /\p{Nd}/u.test(value)
 const validEmail = (value: string) => {
@@ -423,7 +427,7 @@ function PermisosDialog({ usuario, onClose, onUpdated }: { usuario: Usuario; onC
   const changes: Record<string, boolean | null> = {}
   if (data) {
     for (const permiso of data.catalogo) {
-      if (permiso.clave === 'usuarios.permisos') continue
+      if (permiso.clave === 'usuarios.permisos'&&usuario.rol!=='admin') continue
       if (draft[permiso.clave] !== data.overrides[permiso.clave]) changes[permiso.clave] = draft[permiso.clave] ?? null
     }
   }
@@ -453,6 +457,7 @@ function PermisosDialog({ usuario, onClose, onUpdated }: { usuario: Usuario; onC
     <UserDialog title={`Permisos de ${userName(usuario)}`} pending={mutation.pending} onClose={onClose} wide>
       <div className="users-dialog-body">
         <p className="users-dialog-description">Rol: <strong>{roleLabels[usuario.rol]}</strong>. Cada permiso puede heredarse del rol o personalizarse para esta cuenta.</p>
+        {usuario.rol==='admin'&&<p className="users-help">La clínica debe conservar un administrador con gestión completa. Si retiras capacidades esenciales y existe otro administrador funcional, asumirá la protección principal.</p>}
         {!usuario.activo && <p className="users-notice info" role="status">Este usuario está inactivo y no tiene acceso. Las asignaciones se aplicarán cuando se reactive su cuenta.</p>}
         {Object.keys(changes).length > 0 && <p className="users-help">Los cambios seleccionados se aplicarán al guardar los permisos.</p>}
         {!data && !loadError && <p className="users-loading" role="status">Cargando permisos…</p>}
@@ -465,13 +470,13 @@ function PermisosDialog({ usuario, onClose, onUpdated }: { usuario: Usuario; onC
             {permisos.map(permiso => {
               const inherited = data.porRol[permiso.clave] === true
               const personal = Object.hasOwn(draft, permiso.clave)
-              const reserved = permiso.clave === 'usuarios.permisos'
+              const reserved = permiso.clave === 'usuarios.permisos'&&usuario.rol!=='admin'
               const changed = draft[permiso.clave] !== data.overrides[permiso.clave]
               const effective = usuario.activo && !reserved && (changed ? personal ? draft[permiso.clave] : inherited : data.efectivos[permiso.clave] === true)
               return <div className="users-permission-row" key={permiso.clave}>
-                <div><label htmlFor={`${prefix}-${permiso.clave}`}>{permissionLabel(permiso.descripcion)}</label><small>{reserved ? 'Reservado al administrador' : personal ? 'Personalizado' : 'Heredado del rol'}</small></div>
+                <div><label htmlFor={`${prefix}-${permiso.clave}`}>{(friendlyPermission[permiso.clave]||permissionLabel(permiso.descripcion))}</label><small>{reserved ? 'Reservado al administrador' : personal ? 'Personalizado' : 'Heredado del rol'}</small></div>
                 <span className={`users-permission-status ${effective ? 'allowed' : 'denied'}`}>{!usuario.activo ? 'Inactivo' : effective ? 'Permitido' : 'Denegado'}</span>
-                <select id={`${prefix}-${permiso.clave}`} aria-label={`Modo de permiso: ${permissionLabel(permiso.descripcion)}`} value={personal ? draft[permiso.clave] ? 'allow' : 'deny' : 'inherit'} disabled={mutation.pending || reserved} onChange={event => {
+                <select id={`${prefix}-${permiso.clave}`} aria-label={`Modo de permiso: ${(friendlyPermission[permiso.clave]||permissionLabel(permiso.descripcion))}`} value={personal ? draft[permiso.clave] ? 'allow' : 'deny' : 'inherit'} disabled={mutation.pending || reserved} onChange={event => {
                   const mode = event.target.value
                   setDraft(previous => { const next = { ...previous }; if (mode === 'inherit') delete next[permiso.clave]; else next[permiso.clave] = mode === 'allow'; return next })
                   setSuccess('')
@@ -500,6 +505,7 @@ function Usuarios() {
   const [accessError, setAccessError] = useState('')
   const loadRequest = useRef<AbortController | null>(null)
   const allowed = can('usuarios.ver')
+  const governance=useOperationResource<{administrador_principal_id:string|null;administradores_funcionales:number}>(allowed&&access.rol==='admin'?'/api/usuarios/gobierno':null)
 
   useEffect(() => {
     if (!allowed) return
@@ -530,7 +536,7 @@ function Usuarios() {
   const reloadList = () => {
     loadRequest.current?.abort()
     setList(previous => ({ ...previous, loading: true, error: '' }))
-    setReload(previous => previous + 1)
+    setReload(previous => previous + 1);governance.reload()
   }
   const refreshAccess = () => {
     void refresh().catch(() => setAccessError('Los cambios se guardaron, pero no se pudo actualizar tu acceso. Recarga la página antes de continuar.'))
@@ -539,7 +545,7 @@ function Usuarios() {
     setList(previous => ({ identity, loading: false, error: previous.error, usuarios: [usuario, ...previous.usuarios.filter(item => item.id !== usuario.id)] }))
     setNotice(message)
     setAccessError('')
-    setDialog(null)
+    setDialog(null);governance.reload()
     if (usuario.id === access.id) refreshAccess()
   }
 
@@ -554,8 +560,9 @@ function Usuarios() {
 
   return (
     <div className="users-page">
-      <div className="users-page-header"><div><span className="eyebrow">Configuración / Usuarios</span><h3>Usuarios</h3><p>Administra las cuentas, los roles y el acceso a tu clínica.</p></div>{can('usuarios.crear') && <button type="button" className="primary-button" disabled={loading || Boolean(activeDialog)} onClick={() => open({ tipo: 'editor', usuario: null })}>+ Nuevo usuario</button>}</div>
+      <div className="users-page-header"><div><span className="eyebrow">Configuración / Usuarios</span><h3>Usuarios</h3><ExportExcelButton report="usuarios" filters={{q:query}}/><p>Administra las cuentas, los roles y el acceso a tu clínica.</p></div>{can('usuarios.crear') && <button type="button" className="primary-button" disabled={loading || Boolean(activeDialog)} onClick={() => open({ tipo: 'editor', usuario: null })}>+ Nuevo usuario</button>}</div>
       {notice && <p className="users-notice success" role="status">{notice}</p>}
+      {governance.error&&admin&&<p className="users-notice error" role="alert">No se pudo verificar el administrador protegido. Recarga antes de administrar cuentas de administrador.</p>}
       {accessError && <p className="users-notice error" role="alert">{accessError}</p>}
       <section className="users-card" aria-labelledby="users-list-title" aria-busy={loading}>
         <div className="users-card-header"><div><h3 id="users-list-title">Usuarios de la clínica</h3><span>{loading ? 'Consultando usuarios…' : `${usuarios.length} ${usuarios.length === 1 ? 'usuario' : 'usuarios'}`}</span></div>
@@ -566,18 +573,19 @@ function Usuarios() {
         {!loading && !error && usuarios.length === 0 && <div className="users-empty"><h4>No hay usuarios registrados</h4><p>Las cuentas de esta clínica aparecerán aquí.</p></div>}
         {!loading && usuarios.length > 0 && filtered.length === 0 && <div className="users-empty"><h4>Sin coincidencias</h4><p>Prueba con otro nombre, correo o rol.</p></div>}
         {filtered.length > 0 && <div className="users-table-scroll"><table className="users-table"><thead><tr><th scope="col">Usuario</th><th scope="col">Correo</th><th scope="col">Rol</th><th scope="col">Estado</th><th scope="col">Especialidad</th><th scope="col">Creado</th><th scope="col">Último acceso</th><th scope="col">Acciones</th></tr></thead><tbody>{filtered.map(usuario => {
-          const manageable = admin || usuario.rol !== 'admin'
+          const protectedPrincipal=usuario.rol==='admin'&&usuario.id!==access.id&&(!governance.data||usuario.id===governance.data.administrador_principal_id)
+          const manageable = (admin || usuario.rol !== 'admin')&&!protectedPrincipal
           const self = usuario.id === access.id
           const lastAdmin = usuario.rol === 'admin' && usuario.activo && activeAdmins <= 1
           return <tr key={usuario.id}>
-            <th scope="row"><div className="users-person"><div className="users-avatar" aria-hidden="true">{userName(usuario).charAt(0).toUpperCase()}</div><div><strong>{userName(usuario)}</strong>{self && <small>Tu cuenta</small>}</div></div></th>
+            <th scope="row"><div className="users-person"><div className="users-avatar" aria-hidden="true">{userName(usuario).charAt(0).toUpperCase()}</div><div><strong>{userName(usuario)}</strong>{self && <small>Tu cuenta</small>}{usuario.id===governance.data?.administrador_principal_id&&<small>Administrador principal</small>}</div></div></th>
             <td>{usuario.correo || '—'}</td><td><span className={`users-role ${usuario.rol}`}>{roleLabels[usuario.rol]}</span></td><td><span className={`users-state ${usuario.activo ? 'active' : 'inactive'}`}><span aria-hidden="true" />{usuario.activo ? 'ACTIVO' : 'INACTIVO'}</span></td>
             <td>{usuario.rol === 'medico' && usuario.especialidades.length ? <div className="users-specialty-tags">{usuario.especialidades.map(especialidad => <span key={especialidad.id_especialidad}>{especialidad.nombre}</span>)}</div> : '—'}</td>
             <td className="users-date">{userDate(usuario.creado_en)}</td>
             <td className="users-date">{userDate(usuario.ultimo_acceso, true)}</td>
             <td><div className="users-row-actions">
               {can('usuarios.editar') && manageable && <><button type="button" aria-label={`Editar a ${userName(usuario)}`} onClick={() => open({ tipo: 'editor', usuario })}><span aria-hidden="true">✎</span> Editar</button><button type="button" aria-label={`Cambiar contraseña de ${userName(usuario)}`} onClick={() => open({ tipo: 'password', usuario })}><UserActionIcon type="password" /> Contraseña</button></>}
-              {can('usuarios.permisos') && admin && <button type="button" aria-label={`Permisos de ${userName(usuario)}`} disabled={usuario.rol === 'admin'} title={usuario.rol === 'admin' ? 'El administrador tiene todos los permisos de la clínica y no admite personalizaciones.' : 'Personalizar permisos'} onClick={() => open({ tipo: 'permisos', usuario })}><UserActionIcon type="key" /> Permisos</button>}
+              {can('usuarios.permisos') && admin && <button type="button" aria-label={`Permisos de ${userName(usuario)}`} disabled={protectedPrincipal} title={protectedPrincipal?'Administrador principal protegido':'Personalizar permisos'} onClick={() => open({ tipo: 'permisos', usuario })}><UserActionIcon type="key" /> Permisos</button>}
               {can('usuarios.desactivar') && manageable && <button type="button" className={usuario.activo ? 'danger' : 'reactivate'} aria-label={`${usuario.activo ? 'Desactivar' : 'Reactivar'} a ${userName(usuario)}`} disabled={self || lastAdmin} title={self ? 'No puedes desactivar tu propia cuenta.' : lastAdmin ? 'Debe conservarse al menos un administrador activo.' : undefined} onClick={() => open({ tipo: 'estado', usuario })}>{usuario.activo ? 'Desactivar' : 'Reactivar'}</button>}
               {!(can('usuarios.editar') && manageable) && !(can('usuarios.permisos') && admin) && !(can('usuarios.desactivar') && manageable) && <span className="users-help">Sin acciones disponibles</span>}
             </div></td>
@@ -587,7 +595,7 @@ function Usuarios() {
       {activeDialog?.tipo === 'editor' && <UsuarioEditor usuario={activeDialog.usuario} selfId={access.id} isAdmin={admin} lastAdmin={Boolean(activeDialog.usuario?.rol === 'admin' && activeDialog.usuario.activo && activeAdmins <= 1)} canCreateSpecialty={can('usuarios.crear')} canChangeState={can('usuarios.desactivar')} onClose={() => setDialog(null)} onSaved={saved} onUnconfirmed={unconfirmed} />}
       {activeDialog?.tipo === 'password' && <PasswordDialog usuario={activeDialog.usuario} onClose={() => setDialog(null)} onSaved={() => { setNotice('Contraseña actualizada.'); setDialog(null) }} onUnconfirmed={unconfirmed} />}
       {activeDialog?.tipo === 'estado' && <EstadoDialog usuario={activeDialog.usuario} onClose={() => setDialog(null)} onSaved={saved} onUnconfirmed={unconfirmed} />}
-      {activeDialog?.tipo === 'permisos' && <PermisosDialog usuario={activeDialog.usuario} onClose={() => setDialog(null)} onUpdated={() => { if (activeDialog.usuario.id === access.id) refreshAccess() }} />}
+      {activeDialog?.tipo === 'permisos' && <PermisosDialog usuario={activeDialog.usuario} onClose={() => setDialog(null)} onUpdated={() => { governance.reload();if (activeDialog.usuario.id === access.id) refreshAccess() }} />}
     </div>
   )
 }

@@ -22,6 +22,10 @@ function validateFile(buffer,{mime,tamano,categoria}){
  if(!Buffer.isBuffer(buffer)||!buffer.length)throw new FileValidationError('Selecciona un archivo con contenido.')
  if(buffer.length>maximum)throw new FileValidationError(`El archivo supera ${categoria==='logo'?5:10} MB.`)
  if(buffer.length!==tamano)throw new FileValidationError('El tamaño recibido no coincide. Vuelve a seleccionar el archivo.')
+ if(categoria==='estudios_resultado'&&['application/vnd.ms-excel','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','text/csv'].includes(mime)){
+  try{require('./study-spreadsheet').spreadsheetType(buffer,mime)}catch{throw new FileValidationError('El archivo debe contener una hoja XLS/XLSX o CSV válida y coincidir con el tipo seleccionado.')}
+  return {mime,sha256:createHash('sha256').update(buffer).digest('hex')}
+ }
  const actual=buffer.subarray(0,5).toString()==='%PDF-'?'application/pdf':buffer.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))?'image/png':buffer[0]===255&&buffer[1]===216&&buffer[2]===255?'image/jpeg':null
  if(!actual||actual!==mime||(categoria==='logo'&&actual==='application/pdf'))throw new FileValidationError('El contenido debe ser PDF, PNG o JPG/JPEG y coincidir con el tipo seleccionado.')
  if(actual==='application/pdf'&&!buffer.subarray(-1024).includes(Buffer.from('%%EOF')))throw new FileValidationError('El PDF no está completo.')

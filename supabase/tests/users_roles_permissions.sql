@@ -44,7 +44,7 @@ BEGIN
     FOREACH key IN ARRAY ARRAY['admin','admin2','admin_b','rec','med','inactive','super','new_rec','new_med','new_admin','forged','foreign_marker','expired'] LOOP
         INSERT INTO auth.users (id, email, aud, role, created_at, raw_app_meta_data, raw_user_meta_data)
         VALUES (current_setting('vettrack.test.' || key)::uuid, current_setting('vettrack.test.' || key) || '@example.invalid',
-            'authenticated', 'authenticated', CASE WHEN key = 'expired' THEN now() - interval '1 hour' ELSE now() END,
+            'authenticated', 'authenticated', CASE WHEN key = 'expired' THEN now() - interval '1 hour' WHEN key = 'admin' THEN now() - interval '1 minute' ELSE now() END,
             CASE WHEN key = 'super' THEN '{"super_admin":true}'::jsonb
                  WHEN key = 'forged' THEN '{}'::jsonb
                  ELSE jsonb_build_object('vettrack_tenant_id', CASE WHEN key = 'foreign_marker' THEN tenant_b ELSE tenant_a END, 'vettrack_created_by', actor) END,
@@ -123,7 +123,8 @@ BEGIN
         expected_reception := expected_reception || ARRAY['medicamentos.ver','venta_libre.ver','venta_libre.preparar','inventario.entregar'];
         expected_doctor := expected_doctor || ARRAY['medicamentos.ver','inventario.uso_clinico'];
     END IF;
-    PERFORM pg_temp.assert_true((SELECT count(*) FROM public.permiso) = CASE WHEN to_regprocedure('public.vettrack_inventario(text,jsonb)') IS NOT NULL THEN 82 WHEN phase4 THEN 69 WHEN phase3 THEN 52 ELSE 45 END, 'exact permission catalog count for the installed phase');
+    IF to_regprocedure('public.vettrack_report_rows(text,jsonb,integer,boolean)') IS NOT NULL THEN expected_catalog:=expected_catalog||ARRAY['reportes.exportar'];END IF;
+    PERFORM pg_temp.assert_true((SELECT count(*) FROM public.permiso) = CASE WHEN to_regprocedure('public.vettrack_report_rows(text,jsonb,integer,boolean)') IS NOT NULL THEN 83 WHEN to_regprocedure('public.vettrack_inventario(text,jsonb)') IS NOT NULL THEN 82 WHEN phase4 THEN 69 WHEN phase3 THEN 52 ELSE 45 END, 'exact permission catalog count for the installed phase');
     PERFORM pg_temp.assert_true(ARRAY(SELECT clave FROM public.permiso ORDER BY clave) = ARRAY(SELECT unnest(expected_catalog) ORDER BY 1), 'exact permission catalog keys');
     PERFORM pg_temp.assert_true(ARRAY(SELECT clave FROM public.rol_permiso WHERE rol='admin' ORDER BY clave) = ARRAY(SELECT unnest(expected_catalog) ORDER BY 1), 'exact administrator defaults');
     PERFORM pg_temp.assert_true(ARRAY(SELECT clave FROM public.rol_permiso WHERE rol='recepcionista' ORDER BY clave) = ARRAY(SELECT unnest(expected_reception) ORDER BY 1), 'exact receptionist defaults');
@@ -144,7 +145,14 @@ BEGIN
     PERFORM pg_temp.expect_error($q$SELECT public.vettrack_autorizar_usuario(current_setting('vettrack.test.super')::uuid, 'usuarios.editar')$q$, 'P0002');
     PERFORM pg_temp.expect_error($q$SELECT public.vettrack_estado_usuario(current_setting('vettrack.test.admin')::uuid, false,current_setting('vettrack.test.state_token'))$q$, '23514');
     PERFORM pg_temp.expect_error($q$SELECT public.vettrack_editar_usuario(current_setting('vettrack.test.admin')::uuid, 'Self downgrade', NULL, 'medico')$q$, '23514');
-    PERFORM pg_temp.expect_error($q$SELECT public.vettrack_permisos_usuario(current_setting('vettrack.test.admin')::uuid, '{"usuarios.ver":false}')$q$, '22023');
+    IF to_regprocedure('public.vettrack_gobierno_usuarios()') IS NULL THEN
+      PERFORM pg_temp.expect_error($q$SELECT public.vettrack_permisos_usuario(current_setting('vettrack.test.admin')::uuid, '{"usuarios.ver":false}')$q$, '22023');
+    ELSE
+      -- Admin overrides now follow the same effective-permission contract.
+      PERFORM public.vettrack_permisos_usuario(current_setting('vettrack.test.admin')::uuid, '{"inventario.vender":false}');
+      PERFORM pg_temp.assert_true(NOT EXISTS(SELECT 1 FROM public.get_my_permissions() WHERE get_my_permissions='inventario.vender'), 'administrator individual deny is effective');
+      PERFORM public.vettrack_permisos_usuario(current_setting('vettrack.test.admin')::uuid, '{"inventario.vender":null}');
+    END IF;
     PERFORM pg_temp.expect_error($q$UPDATE public.perfilusuario SET rol = 'admin' WHERE id = auth.uid()$q$, '42501');
     PERFORM pg_temp.expect_error($q$UPDATE public.perfilusuario SET id_veterinaria = current_setting('vettrack.test.tenant_b')::uuid WHERE id = auth.uid()$q$, '42501');
     PERFORM pg_temp.expect_error($q$UPDATE public.perfilusuario SET activo = false WHERE id = auth.uid()$q$, '42501');

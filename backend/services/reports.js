@@ -1,3 +1,4 @@
+const {summary}=require('./report-summary')
 const {workbook}=require('./report-workbook')
 const { catalog, source } = require('./report-catalog')
 const { datoRPC, fallar } = require('../controllers/operacion.shared')
@@ -9,7 +10,7 @@ function ageInYears(birth,asOf=new Date().toISOString().slice(0,10)){
  return years-(asOf.slice(5)<birth.slice(5)?1:0)
 }
 function filters(query) {
- const allowed=['desde','hasta','q','estado','id_medico','id_mascota','tipo','activo','vista','caducidad']
+ const allowed=['desde','hasta','q','estado','id_medico','id_mascota','tipo','activo','vista','caducidad','agotados']
  if(Object.keys(query).some(k=>!allowed.includes(k)))fallar(400,'Filtro de reporte no permitido.')
  const result={}
  for(const [key,value] of Object.entries(query)) {
@@ -20,21 +21,27 @@ function filters(query) {
  }
  if(result.desde&&result.hasta&&result.desde>result.hasta)fallar(400,'Periodo inválido.')
  if(result.desde&&result.hasta&&(Date.parse(result.hasta)-Date.parse(result.desde))/86400000>3659)fallar(400,'El periodo máximo es de diez años. Reduce las fechas.')
+ if(result.agotados&&!['true','false'].includes(result.agotados))fallar(400,'Filtro de agotados inválido.')
  if(result.caducidad&&!['todas','vencidos','30','60','90'].includes(result.caducidad))fallar(400,'Filtro de caducidad inválido.')
  return result
+}
+function allowedEntry(access,entry) {
+ const permissions=access?.permisos||[]
+ return permissions.includes(entry.permission)&&(entry.permissions||[]).every(p=>permissions.includes(p))&&(!entry.roles||entry.roles.includes(access?.rol))
 }
 function authorize(req,id,exporting=false) {
  const entry=catalog.find(r=>r.id===id)
  if(!entry)fallar(404,'Reporte no encontrado.')
  const permissions=req.clinicAccess?.permisos||[]
- if(!permissions.includes(exporting?'reportes.exportar':'reportes.ver')||!permissions.includes(entry.permission))fallar(403,'No tienes permiso para consultar este reporte.')
+ if(!permissions.includes(exporting?'reportes.exportar':'reportes.ver')||!allowedEntry(req.clinicAccess,entry))fallar(403,'No tienes permiso para consultar este reporte.')
  return entry
 }
 async function readRows(req,id,query,exporting=false) {
  const entry=authorize(req,id,exporting), selection=filters(query), rows=[]
+ if(selection.agotados&&id!=='inventario')fallar(400,'El filtro de agotados corresponde al inventario actual.')
  let patientName=''
  for(let offset=0;;offset+=(id==='historial'?200:500)) {
-  const rpcFilters={...selection};delete rpcFilters.caducidad
+  const rpcFilters={...selection};delete rpcFilters.caducidad;delete rpcFilters.agotados
   const response=await req.supabase.rpc('vettrack_report_rows',{p_source:source[id]||id,p_filters:rpcFilters,p_offset:offset,p_export:exporting})
   if(response.error)console.error('Error consultando reporte:',{source:source[id]||id,code:response.error.code,message:response.error.message})
   const batch=datoRPC(response)
@@ -45,6 +52,7 @@ async function readRows(req,id,query,exporting=false) {
   if(rows.length>=100000)fallar(413,'El reporte supera 100 000 registros. Reduce los filtros para exportarlo completo.')
  }
  let matching=id==='historial'?rows.filter(r=>(!selection.tipo||r.tipo===selection.tipo)&&(!selection.desde||calendar(r.fecha)>=selection.desde)&&(!selection.hasta||calendar(r.fecha)<=selection.hasta)):rows
+ if(id==='inventario'&&selection.agotados==='true')matching=matching.filter(r=>r.activo&&Number(r.stock_disponible??r.stock_actual)===0)
  let doctors=[]
  if(id==='historial'&&rows.length&&req.clinicAccess.permisos.includes('medicos.ver'))doctors=datoRPC(await req.supabase.rpc('vettrack_medicos',{}))||[]
  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Tijuana',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())
@@ -53,7 +61,7 @@ async function readRows(req,id,query,exporting=false) {
  const doctorMap=new Map(doctors.map(d=>[d.id||d.id_medico,d.nombre])),consultationDoctors=new Map(rows.filter(r=>r.tipo==='consulta').map(r=>[r.id_consulta,r.datos?.id_medico]))
  report.rows=report.rows.map(r=>{
   if(['propietarios','pacientes','pacientes_frecuentes'].includes(id))return {...r,fecha_registro:r.fecha,edad:ageInYears(r.fecha_nacimiento,today),paciente:r.nombre}
-  if(['inventario','stock_bajo'].includes(id))return {...r,producto:r.nombre,estado_stock:Number(r.stock_actual)===0?'Agotado':Number(r.stock_actual)<=Number(r.stock_minimo)?'Stock bajo':'Normal',valor_stock:r.precio_compra!=null?Number(r.precio_compra)*Number(r.stock_actual):null}
+  if(['inventario','stock_bajo'].includes(id)){const available=Number(r.stock_disponible??r.stock_actual);return {...r,producto:r.nombre,estado_stock:id==='inventario'&&!r.activo?'Inactivo':available===0?'Agotado':available<=Number(r.stock_minimo)?'Stock bajo':'Normal',valor_stock:r.precio_compra!=null?Number(r.precio_compra)*Number(r.stock_actual):null}}
   if(id==='citas')return {...r,hora:String(r.fecha||'').slice(11,16)||r.hora,importe_registrado:(r.servicios_detalle||[]).filter(s=>s.estado!=='cancelado').reduce((n,s)=>n+Number(s.precio_aplicado||0),0)}
   if(id==='caducidades'){const days=r.fecha?Math.round((Date.parse(calendar(r.fecha))-Date.parse(today))/86400000):null;return {...r,dias_restantes:days,estado:days===null?'Sin fecha':days<0?'Vencido':days<=Number(selection.caducidad||30)?'Próximo a vencer':'Vigente'}}
   if(id==='historial'){
@@ -70,15 +78,25 @@ function grouped(rows,key,value=()=>1,label=key) {
  return [...map].map(([name,total])=>({[label]:name,total})).sort((a,b)=>b.total-a.total)
 }
 function transform(id,rows) {
+ if(id==='ventas'){
+  const seen=new Set()
+  return rows.map(r=>{const first=!seen.has(r.id_venta);seen.add(r.id_venta);return {...r,total_venta:first?r.total_venta:null,total_pago:first?r.total_pago:null}})
+ }
  if(id==='diagnosticos')return rows.map(r=>({...r,frecuencia:rows.filter(v=>v.diagnostico===r.diagnostico).length}))
  if(id==='medicamentos'){
   const names=[...new Set(rows.map(r=>r.medicamento))]
   return names.map(medicamento=>{const matches=rows.filter(r=>r.medicamento===medicamento);return {medicamento,principio_activo:[...new Set(matches.map(r=>r.principio_activo).filter(Boolean))].join(', '),prescripciones:matches.length,pacientes:[...new Set(matches.map(r=>r.paciente).filter(Boolean))].join(', '),medicos:[...new Set(matches.map(r=>r.medico).filter(Boolean))].join(', ')}})
  }
- if(id==='stock_bajo')return rows.filter(r=>Number(r.stock_actual)<=Number(r.stock_minimo))
- if(['productos_utilizados','productos_vendidos'].includes(id)){
+ if(id==='stock_bajo')return rows.filter(r=>Number(r.stock_disponible??r.stock_actual)<=Number(r.stock_minimo))
+ if(id==='ingresos_ventas')return grouped(rows.filter(r=>r.id_pago&&r.estado==='pagada').map(r=>({...r,fecha:day(r.fecha)})),'fecha',r=>r.subtotal)
+ if(id==='productos_vendidos'){
+  const groups=new Map(),total=rows.reduce((n,r)=>n+Number(r.subtotal||0),0)
+  for(const r of rows){const key=r.id_producto||r.producto,v=groups.get(key)||{producto:r.producto,cantidad:0,ventas:new Set(),ingreso_generado:0,ultima_venta:null};v.cantidad+=Number(r.cantidad)||0;v.ventas.add(r.id_venta);v.ingreso_generado+=Number(r.subtotal)||0;if(!v.ultima_venta||r.fecha>v.ultima_venta)v.ultima_venta=r.fecha;groups.set(key,v)}
+  return [...groups.values()].sort((a,b)=>b.cantidad-a.cantidad||a.producto.localeCompare(b.producto)).map((v,i)=>({...v,ranking:i+1,numero_ventas:v.ventas.size,ventas:undefined,precio_promedio:v.cantidad?v.ingreso_generado/v.cantidad:0,participacion:total?v.ingreso_generado/total:0}))
+ }
+ if(id==='productos_utilizados'){
   const groups=new Map()
-  for(const r of rows.filter(r=>id!=='productos_vendidos'||r.tipo==='venta')){const key=JSON.stringify([r.producto,r.tipo]);const value=groups.get(key)||{producto:r.producto,tipo_salida:r.tipo,cantidad:0};value.cantidad+=Math.abs(Number(r.cantidad)||0);groups.set(key,value)}
+  for(const r of rows.filter(r=>id==='productos_utilizados'?r.tipo==='uso_clinico':r.tipo==='venta'||(r.tipo==='salida'&&r.id_receta_detalle))){const key=JSON.stringify([r.producto,r.tipo]);const value=groups.get(key)||{producto:r.producto,tipo_salida:r.tipo,cantidad:0};value.cantidad+=Math.abs(Number(r.cantidad)||0);groups.set(key,value)}
   return [...groups.values()].sort((a,b)=>b.cantidad-a.cantidad)
  }
  if(id==='pacientes_frecuentes')return [...rows].sort((a,b)=>Number(b.consultas)-Number(a.consultas))
@@ -100,17 +118,5 @@ function transform(id,rows) {
  if(id==='productos_comprados')return grouped(rows.filter(r=>r.estado==='recibida').flatMap(r=>r.productos_detalle||[]),'producto',r=>r.cantidad)
  return rows
 }
-function summary(report){
- const rows=report.rows,result={Registros:rows.length},frequent=key=>grouped(rows,key)[0]?.[key]||'Sin datos'
- if(['pacientes','pacientes_frecuentes'].includes(report.id)){result['Especie más frecuente']=frequent('especie');result['Raza más frecuente']=frequent('raza');result['Paciente con más consultas']=[...rows].filter(r=>r.consultas!=null).sort((a,b)=>b.consultas-a.consultas)[0]?.nombre||'Sin datos autorizados'}
- if(report.id==='propietarios'){if(rows.some(r=>r.mascotas!=null))result['Con pacientes']=rows.filter(r=>Number(r.mascotas)>0).length;result['Con fecha de nacimiento']=rows.filter(r=>r.fecha_nacimiento).length}
- if(['inventario','stock_bajo'].includes(report.id)){result['Productos activos']=rows.filter(r=>r.activo).length;result['Stock bajo']=rows.filter(r=>Number(r.stock_actual)>0&&Number(r.stock_actual)<=Number(r.stock_minimo)).length;result.Agotados=rows.filter(r=>Number(r.stock_actual)===0).length}
- if(report.id==='caducidades'){result.Vencidos=rows.filter(r=>r.dias_restantes!=null&&r.dias_restantes<0).length;result['Vencen en 30 días']=rows.filter(r=>r.dias_restantes!=null&&r.dias_restantes>=0&&r.dias_restantes<=30).length;result['Con cantidad disponible']=rows.filter(r=>Number(r.cantidad_actual)>0).length}
- if(report.id==='citas'){result.Completadas=rows.filter(r=>r.estado==='completada').length;result.Canceladas=rows.filter(r=>r.estado==='cancelada').length;result['No asistió']=rows.filter(r=>r.estado==='no_asistio').length}
- if(report.id==='consultas'){result.Finalizadas=rows.filter(r=>r.estado==='finalizada').length;result.Pacientes=new Set(rows.map(r=>r.id_mascota||r.paciente).filter(Boolean)).size;result['Médicos participantes']=new Set(rows.map(r=>r.id_medico||r.medico).filter(Boolean)).size}
- if(['pagos','ingresos','metodos_pago','ticket_promedio','clientes_gasto','servicios_ingreso'].includes(report.id)){const payments=report.raw||rows;delete result.Registros;result.Pagos=payments.length;result['Ingresos registrados']=payments.reduce((n,r)=>n+Number(r.monto||0),0);result['Ticket promedio']=payments.length?result['Ingresos registrados']/payments.length:0;result['Método más usado']=grouped(payments,'metodo')[0]?.metodo||'Sin datos'}
- if(report.id==='servicios_solicitados'){result['Solicitudes registradas']=rows.reduce((n,r)=>n+Number(r.cantidad||0),0);result['Servicio más solicitado']=rows[0]?.servicio||'Sin datos'}
- if(report.id==='compras'){result.Importe=rows.reduce((n,r)=>n+Number(r.importe||0),0);result.Recibidas=rows.filter(r=>r.estado==='recibida').length;result.Pendientes=rows.filter(r=>r.estado==='pendiente').length}
- return result
-}
-module.exports={filters,authorize,readRows,transform,workbook,day,summary,ageInYears}
+
+module.exports={filters,authorize,allowedEntry,readRows,transform,workbook,day,summary,ageInYears}

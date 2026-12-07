@@ -1,0 +1,275 @@
+VETTRACK — CORRECCIONES PREVIAS AL DESPLIEGUE
+Fecha de revisión: 2026-12-03 (America/Tijuana)
+
+ESTADO
+Correcciones locales D1, D2, D3, D4 y D7 terminadas y validadas.
+No se aplicó ninguna migración remota. No se hicieron commit, push ni merge.
+No se escribió en companero / SaulSimental777/VetTrack.
+Rama: feature/consulta-expediente-cobro
+Commit actual: c7c8ed50cdd6cc2cd4182bc1e9d08ba54982a57e
+El trabajo local previo se conservó; la rama ya tenía cambios antes de esta revisión.
+
+MIGRACIÓN FINAL
+supabase/migrations/20261204032726_clinical_flow_prevention_billing.sql
+SHA256: 7d3ac79de44aee67313f54c38dd35c8f1e756f99ec2aabbab72b8070f50fda8e
+Copia TXT exacta de esta revisión:
+docs/20261204032726_clinical_flow_prevention_billing.final.sql.txt
+
+Antes de editar se comprobó en yugbrcyrztwksiewzuvy:
+SELECT count(*) AS aplicaciones FROM supabase_migrations.schema_migrations
+WHERE version='20261204032726';
+Resultado: 0. La lista de ramas de desarrollo remotas también estaba vacía.
+La consulta de versión se repitió al finalizar los cambios: 0 aplicaciones.
+Se corrigió el archivo pendiente, sin modificar migraciones históricas aplicadas.
+
+AUDITORÍA ANTERIOR
+docs/AUDITORIA_PRE_DESPLIEGUE_FLUJO_CLINICO.txt y
+docs/20261204032726_clinical_flow_prevention_billing.sql.txt se conservan
+como evidencia de la versión anterior auditada, cuyo SHA256 era
+b1876b18be64e46cc28728b273ed283f2adfe15f228c006ed1246203774e1683.
+Ese TXT anterior NO es la migración final corregida. Este informe registra
+la resolución de D1/D2/D3/D4/D7 y las precisiones aceptadas de D5/D6/D8.
+
+D1 — RESPUESTA ADMINISTRATIVA DE NO ENTREGA
+- El snapshot completo permanece en resolucion_entrega.prescripcion_snapshot.
+- Tanto creación como reintento SQL devuelven una lista explícita de ocho campos:
+  id_resolucion, id_orden, id_detalle, motivo, detalle, registrado_por,
+  registrado_en y estado_entrega='no_entregada'.
+- El backend aplica la misma lista como segunda barrera. No propaga otros
+  campos aunque un resultado RPC contuviera accidentalmente información extra.
+- SQL ejecutado con JWT de recepción comprueba creación y reintento: ocho
+  campos exactos, sin prescripcion_snapshot/dosis/frecuencia/duracion/indicaciones.
+- Otra comprobación SQL verifica que la fila interna sí conserva los cuatro
+  campos clínicos en el snapshot. El test backend usa una respuesta contaminada
+  deliberadamente y demuestra que recepción recibe únicamente el DTO permitido.
+
+D2 — IDENTIDAD CLÍNICA SEPARADA DE IDENTIDAD FÍSICA
+- p_data.idempotencia identifica la solicitud/reintento en cada tabla clínica.
+- Cada alta obtiene rid generado por SQL. El movimiento usa rid como
+  idempotencia física y la referencia 'vacuna:'||rid o 'desparasitacion:'||rid.
+- Se conservan lock_actor('inventario.uso_clinico'), cl_open y el motor
+  inv_move / inv_move_lotes: permisos, consulta asignada, stock, FEFO y precio.
+- clinical_record_scope exige movimiento del mismo Tenant/consulta/producto,
+  tipo uso_clinico, idempotencia igual al ID clínico y referencia de ese tipo/ID.
+  Así una sola referencia no puede pertenecer a ambos tipos de aplicación.
+- Se conservan las unicidades por movimiento y las aplicaciones inmutables.
+- La misma petición repetida devuelve su registro previo antes de consumir.
+- SQL específico: uso genérico con una clave, vacuna y desparasitación con esa
+  misma clave, reintento de ambas, y otra aplicación independiente. Resultado:
+  cuatro movimientos, stock 5+2-4=3, lote EARLY agotado antes de PAY, PAY=3;
+  cobro de cuatro consumos a 40 más servicio de 450 = 610, sin omisiones/duplicados.
+- Se rechaza también intentar atribuir directamente a una vacuna un movimiento
+  de desparasitación o un uso genérico, incluso con su misma clave física.
+- Concurrencia real, conexiones/JWT distintos (administrador y médico asignado):
+  reintentos simultáneos de vacuna; de desparasitación; clave compartida entre
+  tipos; clave coincidente con uso genérico anterior. Cinco usos distintos,
+  cinco movimientos y stock cero, sin error ni consumo adicional de reintentos.
+- Backend conserva la clave enviada y rechaza id_movimiento suministrado
+  por el cliente. La garantía física reside en SQL, no en los UUID de la UI.
+
+D3 — LEGACY SOLO PARA HISTORIA PREEXISTENTE
+- Los DEFAULT 'legacy' clasifican las filas presentes durante la migración;
+  inmediatamente después se retiran los tres defaults.
+- El trigger rechaza INSERT legacy y conversión de una fila moderna a legacy.
+- cl_record rechaza altas de vacuna/desparasitación/estudio por el RPC antiguo.
+  Solo permite editar filas realmente legacy del mismo Tenant/consulta.
+- Esas ediciones históricas usan UPDATE; no un INSERT ON CONFLICT que volvería
+  a pasar por el trigger de altas. Las filas modernas se editan por el nuevo flujo.
+- Los endpoints antiguos rechazan el alta antes de llamar al RPC.
+- El runner crea filas legacy ANTES de aplicar la migración en PostgreSQL local.
+  Después compara todos sus valores anteriores, origen/actor/fecha/clave nulos,
+  clasificación legacy, lectura por el RPC y edición histórica con ROLLBACK.
+- No hubo backfill de origen, evidencia, fecha, actor ni precio.
+- El nuevo flujo sigue generando antecedente/aplicacion/solicitado/finalizado;
+  se prueban estos estados y el rechazo de nuevas filas legacy.
+
+D4 — UNA REGLA DE ESTADO DE COBRO
+- private.order_billing_state(orden,Tenant) es la regla compartida por
+  cl_orders, fin_order y la respuesta de cl_process_order:
+    orden anulada -> anulada;
+    pago existente -> pagada;
+    entrega pendiente sin pago -> pendiente;
+    todas las entregas resueltas sin pago -> lista_para_pago.
+- El helper es privado: EXECUTE revocado a PUBLIC, anon, authenticated y
+  service_role; lo llaman las funciones ya autorizadas que validan actor/Tenant.
+- Las órdenes anuladas aparecen en la lista y tienen detalle de solo lectura,
+  total null, sin pago ni cobro vigente. Registrar pago/entregar/procesar siguen
+  rechazándolas. La UI no muestra un formulario de pago para ellas.
+- 'procesada' conserva la revisión administrativa y su actor/fecha, nunca
+  significa pago. La acción visible se llama 'Registrar revisión de cobro'.
+  No cambia la regla de cobro ni exige pulsarla para reconocer entregas resueltas.
+- SQL compara explícitamente lista y detalle: pendiente, entregas resueltas,
+  resolución no_entregada, procesada sin pago, pagada y anulada por reapertura.
+- UI recorre las mismas seis situaciones con DTOs del backend y comprueba los
+  mismos estados en lista y pago, incluida la ausencia de formulario en anulada.
+
+D7 — CONTRATO DE ESTUDIOS
+- Solicitado: consulta obligatoria, origen esta_clinica, indicación y fecha
+  de solicitud; sin fecha de realización, resultado ni archivo. Se exige en
+  backend, SQL y constraint de la tabla para los datos nuevos.
+- Finalizado externo: resultado y fecha de realización, consulta opcional.
+- Crear un estudio rechaza la presencia de archivo_adjunto/archivo_url,
+  incluso cuando se envían como null. No se aceptan para luego descartarlos.
+- Editar/finalizar conserva las reglas de evidencia y la identidad de la
+  solicitud original. La UI guarda primero y ofrece adjuntar después del guardado.
+- La UI solo ofrece esta_clinica cuando está solicitado. Pasar de finalizado
+  externo a solicitado restablece esta_clinica y retira fecha/resultado del envío.
+- Se mantienen Storage privado, vínculo de Tenant/padre, auditoría y conservación
+  de referencias históricas. El contrato de adjuntos históricos también se prueba.
+- Backend/SQL rechazan solicitudes externas, resultados/fechas prematuros y
+  archivos iniciales; aceptan resultado externo independiente y evidencia en edición.
+- UI verifica opciones, reinicio de origen, ausencia de upload inicial y payload
+  solicitado sin campos de resultado/realización/adjuntos; completa el mismo estudio.
+
+D5/D6/D8 — DECISIONES CONSERVADAS
+- Reapertura: los guards cubren pago, entrega de receta y uso_clinico generado
+  por los flujos públicos, incluidas aplicaciones preventivas con consumo.
+  No se afirma que cubran todo movimiento imaginable insertado privilegiadamente.
+  No_entregada sin consumo/pago puede reabrirse; hay prueba SQL explícita.
+- Snapshot: documento_clinico.contenido mantiene el estado clínico completo.
+  No se sanitizó ni reescribió para hacerlo coincidir con el PDF visible.
+- PDF v5 conserva diagnósticos, tratamientos, medicamentos e indicaciones de
+  cada medicamento, cuidados, pronóstico, próxima cita y aplicaciones pertinentes.
+  Se mantienen fuera estudios, anamnesis/exploración completas, precios,
+  notas administrativas y receta.indicaciones. No cambió el renderizador por D6.
+- Cédula: solo validación de formato de 5–20 dígitos. No se agregó consulta
+  profesional externa ni se afirma verificación oficial. No se encontró texto
+  visible 'Cédula validada/verificada' que hubiera que cambiar.
+
+VALIDACIONES EJECUTADAS — TODAS CORRECTAS
+Backend npm.cmd test: 334 pruebas, 334 aprobadas, 0 fallos/omitidas.
+Frontend npm.cmd run lint: exit 0.
+Frontend npm.cmd run build: TypeScript + Vite, exit 0.
+Frontend npm.cmd run test:ui: siete scripts completos, exit 0:
+  clinic-operations-ui, clinical-ui, inventory-ui, final-ux-ui,
+  platform-ui, global-ui, clinical-flow-ui.
+  Incluye cuatro roles, permisos/rutas, Storage, responsive, inventario,
+  estudio solicitado/finalizado, historial, caja USD y recibo.
+  Global UI: 436 checkpoints en ocho resoluciones.
+Frontend node tests/phase9-ui.cjs: 112 verificaciones, exit 0.
+
+SQL node supabase/tests/run-clinical-flow-local.cjs: exit 0.
+PostgreSQL 17 real, efímero y local; sin .env ni conexión al proyecto remoto.
+Suites de regresión anteriores a la migración:
+  clinical.sql, final_operations.sql, platform_support_branding.sql,
+  phase9_reports.sql, single_consultation_note.sql.
+Suites posteriores:
+  users_roles_permissions.sql, tenant_isolation.sql, clinic_operations_remote.sql,
+  inventory_lots.sql, inventory.sql, phase9_reports.sql,
+  clinical_flow.sql, clinical_flow_corrections.sql.
+Las suites terminan en ROLLBACK. Los fixtures sintéticos usados entre sesiones
+se confirman únicamente dentro del cluster desechable para comparar la migración
+y probar concurrencia; el runner detiene y elimina ese cluster al finalizar.
+Comprobaciones adicionales:
+  snapshots v4 preservados byte a byte;
+  entrega controlada histórica y reintento; rechazo Grupo I/no clasificado y
+  divergencia de dosis/indicaciones respecto al documento congelado;
+  legacy real previo a la migración preservado y editable;
+  FEFO/stock/precio congelado; Tenant/RLS/permisos y Superadmin separado;
+  carreras entrega vs no entrega, resolución vs pago, pago duplicado,
+  reapertura vs entrega sin deadlock, y los casos preventivos D2 descritos;
+  pago MXN y USD, tipo de cambio/cambio y snapshot de recibo inmutables.
+
+PDF v5: validate-clinical-flow-pdfs.cjs con snapshot/recibo salidos del SQL local.
+Todos los textos/exclusiones/paginación correctos:
+  nota SQL 2 páginas, selección sintética 2, datos escasos 1,
+  receta extensa 15 páginas (12 medicamentos, 4 tratamientos), recibo 1.
+Artefactos locales de esta validación:
+  SQL: C:\Users\guerr\AppData\Local\Temp\vettrack-flow-evidence-1lBoq0
+  PDF: C:\Users\guerr\AppData\Local\Temp\vettrack-flow-pdfs-gkTirp
+  Flujo UI: C:\Users\guerr\AppData\Local\Temp\vettrack-flow-browser-VS1Hg1
+  Global UI: C:\Users\guerr\AppData\Local\Temp\vettrack-ui-recovery-FXu5Et
+  Fase 9 UI: C:\Users\guerr\AppData\Local\Temp\vettrack-phase9-browser-zGRLvq
+
+git diff --check: exit 0. Sin errores de whitespace.
+Git puede avisar de conversión LF/CRLF según la configuración del equipo;
+eso no es un fallo del diff-check.
+No quedan problemas nuevos abiertos detectados por estas verificaciones.
+Se corrigió durante la validación el tipo TypeScript del total null de orden
+anulada y la delimitación del helper de una prueba; las ejecuciones finales pasan.
+La validación remota de estas correcciones queda pendiente de autorización de
+despliegue. Las comprobaciones locales no se presentan como ejecución remota.
+
+ARCHIVOS CAMBIADOS EN ESTA CORRECCIÓN
+18 archivos de código/pruebas frente al estado inicial de esta revisión:
+backend/controllers/clinical-flow.controller.js
+backend/controllers/clinical.controller.js
+backend/controllers/inventory.controller.js
+backend/tests/clinical.test.js
+backend/tests/inventory.test.js
+backend/tests/platform-files.test.js
+frontend/src/components/ClinicalFlowEditor.tsx
+frontend/src/lib/final-operations.ts
+frontend/src/pages/FinalOperations.tsx
+frontend/src/pages/OrdenesRecepcion.tsx
+frontend/tests/clinical-ui.cjs
+frontend/tests/clinical-flow-ui.cjs
+frontend/tests/fixtures/clinical-flow-browser.cjs
+supabase/migrations/20261204032726_clinical_flow_prevention_billing.sql
+supabase/tests/clinical_flow.sql
+supabase/tests/clinical_flow_corrections.sql (nuevo)
+supabase/tests/fixtures/clinical_flow_setup.sql (nuevo)
+supabase/tests/run-clinical-flow-local.cjs
+Documentación nueva de esta corrección:
+docs/CORRECCIONES_D1_D2_D3_D4_D7_FLUJO_CLINICO.txt
+docs/20261204032726_clinical_flow_prevention_billing.final.sql.txt
+
+La prueba de adjunto de estudio de la ruta antigua se mantiene como edición
+histórica con ID; las nuevas altas por esa ruta se rechazan y se prueban aparte.
+El test UI de procesamiento cambió su etiqueta para la revisión administrativa,
+sin retirar la comprobación del estado de cobro; los seis estados tienen además
+pruebas explícitas nuevas. No se relajaron assertions para ocultar fallos.
+
+GIT STATUS FINAL
+Se adjunta a continuación la salida corta íntegra. Incluye el trabajo previo;
+no equivale a que todos esos archivos hayan cambiado durante esta corrección.
+ M backend/controllers/clinical.controller.js
+ M backend/controllers/files.controller.js
+ M backend/controllers/final-operations.controller.js
+ M backend/controllers/inventory.controller.js
+ M backend/routes/clinical.routes.js
+ M backend/routes/final-operations.routes.js
+ M backend/services/clinical-pdf.js
+ M backend/services/report-catalog.js
+ M backend/tests/clinical.test.js
+ M backend/tests/final-operations.test.js
+ M backend/tests/inventory.test.js
+ M backend/tests/platform-files.test.js
+ M frontend/package.json
+ M frontend/src/App.tsx
+ M frontend/src/components/StatusBadge.tsx
+ M frontend/src/design-system.css
+ M frontend/src/lib/clinical.ts
+ M frontend/src/lib/files.ts
+ M frontend/src/lib/final-operations.ts
+ M frontend/src/pages/Clinica.tsx
+ M frontend/src/pages/Expediente.tsx
+ M frontend/src/pages/FinalOperations.tsx
+ M frontend/src/pages/OrdenesRecepcion.tsx
+ M frontend/src/pages/Usuarios.tsx
+ M frontend/tests/clinical-ui.cjs
+ M frontend/tests/final-ux-ui.cjs
+ M frontend/tests/fixtures/platform-browser.cjs
+ M frontend/tests/global-ui.cjs
+ M frontend/tests/platform-ui.cjs
+ M supabase/tests/users_roles_permissions.sql
+?? backend/controllers/clinical-flow.controller.js
+?? backend/scripts/validate-clinical-flow-pdfs.cjs
+?? backend/services/clinical-pdf-v5.js
+?? backend/services/consultation-note-v5.js
+?? backend/services/payment-receipt.js
+?? backend/tests/clinical-pdf-v5.test.js
+?? docs/20261204032726_clinical_flow_prevention_billing.final.sql.txt
+?? docs/20261204032726_clinical_flow_prevention_billing.sql.txt
+?? docs/AUDITORIA_PRE_DESPLIEGUE_FLUJO_CLINICO.txt
+?? docs/CONTEXTO_VETTRACK_PARA_CHATGPT.txt
+?? docs/CORRECCIONES_D1_D2_D3_D4_D7_FLUJO_CLINICO.txt
+?? docs/VALIDACION_FLUJO_CLINICO_COBRO.txt
+?? frontend/src/components/ClinicalFlowEditor.tsx
+?? frontend/tests/clinical-flow-ui.cjs
+?? frontend/tests/fixtures/clinical-flow-browser.cjs
+?? supabase/migrations/20261204032726_clinical_flow_prevention_billing.sql
+?? supabase/tests/clinical_flow.sql
+?? supabase/tests/clinical_flow_corrections.sql
+?? supabase/tests/fixtures/clinical_flow_setup.sql
+?? supabase/tests/run-clinical-flow-local.cjs

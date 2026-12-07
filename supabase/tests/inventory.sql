@@ -84,7 +84,7 @@ END; $$;
 
 SELECT pg_temp.jwt('admin');
 SET LOCAL ROLE authenticated;
-DO $$ DECLARE data jsonb;p uuid;key uuid;purchase uuid;sale uuid;BEGIN
+DO $$ DECLARE data jsonb;paid jsonb;again jsonb;p uuid;key uuid;purchase uuid;sale uuid;BEGIN
  data:=public.vettrack_inventario('producto_guardar','{"nombre":"Medicina II","tipo_producto":"medicamento","unidad":"frasco","precio_compra":20,"precio_venta":40,"stock_minimo":5,"grupo_prescripcion":"II","requiere_receta":true}');
  p:=(data->>'id_producto')::uuid;PERFORM set_config('vettrack.clinic.product',p::text,true);
  PERFORM public.vettrack_inventario('producto_guardar','{"nombre":"Insumo","tipo_producto":"insumo","unidad":"pieza","precio_venta":10,"stock_minimo":2}');
@@ -109,7 +109,15 @@ DO $$ DECLARE data jsonb;p uuid;key uuid;purchase uuid;sale uuid;BEGIN
  PERFORM set_config('vettrack.clinic.purchase',purchase::text,true);
  data:=public.vettrack_inventario('venta_preparar',jsonb_build_object('detalles',jsonb_build_array(jsonb_build_object('id_producto',pg_temp.id('food'),'cantidad',2))));sale:=(data->>'id')::uuid;
  PERFORM pg_temp.assert_true((SELECT (x->>'stock_actual')::numeric=10 FROM jsonb_array_elements(public.vettrack_inventario('productos')) x WHERE x->>'id_producto'=pg_temp.id('food')::text),'preparation does not deduct');
- PERFORM public.vettrack_inventario('venta_entregar',jsonb_build_object('id',sale));PERFORM public.vettrack_inventario('venta_entregar',jsonb_build_object('id',sale));
+ IF to_regprocedure('public.vettrack_comercio(text,jsonb)') IS NULL THEN
+  PERFORM public.vettrack_inventario('venta_entregar',jsonb_build_object('id',sale));PERFORM public.vettrack_inventario('venta_entregar',jsonb_build_object('id',sale));
+ ELSE
+  PERFORM pg_temp.expect_error(format('SELECT public.vettrack_inventario(''venta_entregar'',%L)',jsonb_build_object('id',sale)::text),ARRAY['23514']);
+  PERFORM set_config('vettrack.clinic.sale_key',gen_random_uuid()::text,true);
+  data:=jsonb_build_object('id_venta',sale,'idempotencia',current_setting('vettrack.clinic.sale_key')::uuid,'id_metodopago',(SELECT id_metodopago FROM public.metododepago WHERE lower(tipo)='tarjeta' LIMIT 1));
+  paid:=public.vettrack_comercio('confirmar',data);again:=public.vettrack_comercio('confirmar',data);
+  PERFORM pg_temp.assert_true(paid->>'id_pago' IS NOT NULL AND paid->>'id_pago'=again->>'id_pago' AND (again->>'ya_registrado')::boolean,'legacy prepared sale is delivered and paid exactly once through POS');
+ END IF;
  PERFORM pg_temp.assert_true((SELECT (x->>'stock_actual')::numeric=8 FROM jsonb_array_elements(public.vettrack_inventario('productos')) x WHERE x->>'id_producto'=pg_temp.id('food')::text),'physical sale once');
  PERFORM pg_temp.expect_error(format('SELECT public.vettrack_inventario(''venta_preparar'',%L)',jsonb_build_object('detalles',jsonb_build_array(jsonb_build_object('id_producto',p,'cantidad',1)))::text),ARRAY['23514']);
  PERFORM public.vettrack_guardar_horarios(pg_temp.id('med_plain'),'[{"dia_semana":1,"hora_inicio":"09:00","hora_fin":"17:00"}]');

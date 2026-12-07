@@ -32,6 +32,30 @@ beforeEach(() => {
   state.permissions = ['inventario.ver','inventario.crear','inventario.editar','inventario.ajustar','inventario.movimientos','inventario.uso_clinico','inventario.entregar','medicamentos.ver','venta_libre.ver','venta_libre.preparar','proveedores.ver','proveedores.crear','proveedores.editar','compras.ver','compras.crear','compras.recibir','orden_recepcion.ver']
 })
 const plan = (name, data, check, error = null) => state.plans.push({ name, data, check, error })
+test('product lifecycle validates reason, effective permissions and safe SQL history failures', async () => {
+  const body={id:id(10),motivo:'Producto descontinuado',idempotencia:id(20)}
+  state.permissions=['inventario.ver']
+  for(const op of ['producto_retirar','producto_reactivar','producto_eliminar'])assert.equal((await request('/'+op,'POST',body)).status,403)
+  assert.equal(state.calls.length,0)
+  state.permissions=['inventario.editar']
+  for(const op of ['producto_retirar','producto_reactivar']){
+    for(const invalid of [{...body,motivo:''},{id:body.id,motivo:body.motivo},{...body,id_veterinaria:id(99)}])assert.equal((await request('/'+op,'POST',invalid)).status,400)
+    assert.equal((await request('/'+op)).status,405)
+    plan('vettrack_inventario',{stock_actual:20},args=>assert.deepEqual(args,{p_operacion:op,p_datos:body}))
+    assert.equal((await request('/'+op,'POST',body)).status,200)
+  }
+  assert.equal((await request('/producto_eliminar','POST',body)).status,403)
+  state.permissions=['inventario.administrar']
+  plan('vettrack_inventario',null,undefined,{code:'23514',message:'El producto tiene existencias o historial. Utiliza Retirar producto.'})
+  const result=await request('/producto_eliminar','POST',body);assert.equal(result.status,409);assert.match(result.body.error,/Retirar producto/)
+})
+test('no delivery keeps its own audited operation and requires detail for other', async () => {
+  const body = { id_orden: id(10), id_detalle: id(11), motivo: 'otro' }
+  assert.equal((await request('/receta_no_entregar', 'POST', body)).status, 400)
+  plan('vettrack_inventario', { id_resolucion: id(12) }, args => assert.deepEqual(args, { p_operacion: 'receta_no_entregar', p_datos: { ...body, detalle: 'Compra externa' } }))
+  assert.equal((await request('/receta_no_entregar', 'POST', { ...body, detalle: 'Compra externa' })).status, 200)
+  assert.equal((await request('/receta_no_entregar', 'POST', { ...body, detalle: 'X', entregar: false })).status, 400)
+})
 const request = async (route, method = 'GET', body, token = 'valid') => {
   const r = await fetch(base + '/api/inventario' + route, { method, headers: { ...(token ? { Authorization: 'Bearer ' + token } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) })
   return { status: r.status, body: r.headers.get('content-type')?.includes('application/pdf') ? Buffer.from(await r.arrayBuffer()) : await r.json(), headers: r.headers }
@@ -71,8 +95,10 @@ test('purchase details reject duplicate and foreign fields and receipt keeps sam
   assert.equal((await request('/compra_recibir','POST',{id:id(17)})).status,200)
 })
 test('free sale uses server price, physical delivery and clinical usage use distinct RPC operations', async () => {
+  state.profile.rol = 'recepcionista'; state.permissions.push('inventario.vender')
   assert.equal((await request('/venta_preparar','POST',{detalles:[{id_producto:id(10),cantidad:1,precio_unitario:0}]})).status,400)
-  for(const [op,data] of [['venta_preparar',{detalles:[{id_producto:id(10),cantidad:1}]}],['venta_entregar',{id:id(12)}],['uso_clinico',{id_producto:id(10),id_consulta:id(14),cantidad:1,idempotencia:id(15),motivo:'Aplicación'}],['receta_entregar',{id_orden:id(16),id_detalle:id(17)}]]){
+  assert.equal((await request('/venta_entregar','POST',{id:id(12)})).status,409)
+  for(const [op,data] of [['venta_preparar',{detalles:[{id_producto:id(10),cantidad:1}]}],['uso_clinico',{id_producto:id(10),id_consulta:id(14),cantidad:1,idempotencia:id(15),motivo:'Aplicación'}],['receta_entregar',{id_orden:id(16),id_detalle:id(17)}]]){
     plan('vettrack_inventario',{},args=>assert.equal(args.p_operacion,op));assert.equal((await request('/'+op,'POST',data)).status,200)
   }
 })
@@ -117,4 +143,14 @@ test('new purchase preserves supplier document metadata using the JWT RPC', asyn
   const data={id_proveedor:id(15),detalles:[{id_producto:id(10),cantidad:2,precio_unitario:20}],fecha_solicitud:'2026-11-06',fecha_documento:null,folio_documento:'SOL-1',documento_url:null,observaciones:'Solicitud'}
   plan('vettrack_inventario',{id:id(17)},args=>assert.deepEqual(args.p_datos,data))
   assert.equal((await request('/compra_crear','POST',data)).status,200)
+})
+
+test('reception receives only administrative no-delivery DTO on creation and retry', async()=>{
+ state.profile.rol='recepcionista'
+ const safe={id_resolucion:id(12),id_orden:id(10),id_detalle:id(11),motivo:'sin_existencia',detalle:null,registrado_por:id(1),registrado_en:'2026-12-03T10:00:00Z',estado_entrega:'no_entregada'}
+ for(let retry=0;retry<2;retry++){
+  plan('vettrack_inventario',{...safe,prescripcion_snapshot:{dosis:'secreto',frecuencia:'secreto',duracion:'secreto',indicaciones:'secreto'},dosis:'secreto',frecuencia:'secreto',duracion:'secreto',indicaciones:'secreto'})
+  const result=await request('/receta_no_entregar','POST',{id_orden:id(10),id_detalle:id(11),motivo:'sin_existencia'})
+  assert.equal(result.status,200);assert.deepEqual(result.body,safe);assert.equal(JSON.stringify(result.body).includes('secreto'),false)
+ }
 })

@@ -2,18 +2,20 @@
 -- Run in a dedicated privileged session with ON_ERROR_STOP. No persistent data.
 BEGIN;
 DO $$
-DECLARE a uuid:=gen_random_uuid(); b uuid:=gen_random_uuid(); ua uuid:=gen_random_uuid(); ub uuid:=gen_random_uuid();
+DECLARE a uuid:=gen_random_uuid(); b uuid:=gen_random_uuid(); ua uuid:=gen_random_uuid(); ub uuid:=gen_random_uuid(); rec uuid:=gen_random_uuid();
 BEGIN
  PERFORM set_config('vettrack.test.report_a',a::text,true);
  PERFORM set_config('vettrack.test.report_b',b::text,true);
  PERFORM set_config('vettrack.test.report_ua',ua::text,true);
  PERFORM set_config('vettrack.test.report_ub',ub::text,true);
+ PERFORM set_config('vettrack.test.report_rec',rec::text,true);
  INSERT INTO public.veterinaria(id_veterinaria,nombre) VALUES(a,'Phase9 A'),(b,'Phase9 B');
  INSERT INTO auth.users(id,aud,role,email,raw_app_meta_data,raw_user_meta_data)
- VALUES(ua,'authenticated','authenticated',ua||'@example.invalid','{}','{}'),(ub,'authenticated','authenticated',ub||'@example.invalid','{}','{}');
+ VALUES(ua,'authenticated','authenticated',ua||'@example.invalid','{}','{}'),(ub,'authenticated','authenticated',ub||'@example.invalid','{}','{}'),(rec,'authenticated','authenticated',rec||'@example.invalid','{}','{}');
  INSERT INTO public.perfilusuario(id,nombre,rol,id_veterinaria,activo)
  VALUES(ua,'Phase9 admin A','admin',a,true),(ub,'Phase9 admin B','admin',b,true)
  ON CONFLICT(id) DO UPDATE SET rol=excluded.rol,id_veterinaria=excluded.id_veterinaria,activo=true;
+ INSERT INTO public.perfilusuario(id,nombre,rol,id_veterinaria,activo) VALUES(rec,'Phase9 reception A','recepcionista',a,true);
  INSERT INTO public.dueno(nombre,id_veterinaria,fecha_nacimiento,sexo) VALUES('Phase9 owner A',a,'1990-01-01','otro'),('Phase9 owner B',b,'1980-01-01','femenino');
  INSERT INTO public.mascota(nombre,id_dueno)
  SELECT 'Phase9 patient '||CASE WHEN id_veterinaria=a THEN 'A' ELSE 'B' END,id_dueno FROM public.dueno WHERE id_veterinaria IN(a,b);
@@ -41,9 +43,8 @@ BEGIN
 END;
 $$;
 RESET ROLE;
-UPDATE public.perfilusuario SET rol='recepcionista' WHERE id=current_setting('vettrack.test.report_ua')::uuid;
 SET LOCAL ROLE authenticated;
-SELECT set_config('request.jwt.claim.sub',current_setting('vettrack.test.report_ua'),true);
+SELECT set_config('request.jwt.claim.sub',current_setting('vettrack.test.report_rec'),true);
 DO $$
 BEGIN
  BEGIN

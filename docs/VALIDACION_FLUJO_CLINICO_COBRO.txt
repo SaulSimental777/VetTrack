@@ -1,0 +1,243 @@
+VETTRACK — FLUJO CLÍNICO, EXPEDIENTE, INVENTARIO Y COBRO
+Fecha de revisión: 2026-12-03, America/Tijuana.
+
+ESTADO
+Implementado y probado localmente. No desplegado al Supabase remoto.
+Rama: feature/consulta-expediente-cobro
+Commit base/actual: c7c8ed50cdd6cc2cd4182bc1e9d08ba54982a57e
+No se creó commit, ni se hizo push o merge. No hubo escrituras en companero.
+El archivo de contexto preexistente docs/CONTEXTO_VETTRACK_PARA_CHATGPT.txt se conservó.
+
+1. RESULTADO FUNCIONAL
+Paciente -> expediente -> consulta -> acciones clínicas -> movimientos físicos
+cuando correspondan -> orden de cobro -> pago -> recibo.
+
+La consulta conserva la navegación libre, agrupada en Valoración, Atención y
+Egreso. Se mantienen los campos de evaluación y los textos médicos registrados.
+Pronóstico y próxima cita sugerida se capturan en Egreso. La próxima fecha no
+crea automáticamente una cita.
+
+Antecedentes de vacunación/desparasitación: sin consulta ficticia, con paciente,
+Tenant, origen y evidencia; sin inventario ni cobro. Aplicaciones actuales:
+registro clínico y salida FEFO opcional del producto en una transacción. Se
+conservan movimiento/lotes, cantidades, nombre y precio aplicado. El lote de una
+vacuna vinculada se obtiene del movimiento; no se exige captura manual del lote.
+
+Los consumos físicos de consulta se incluyen en el cobro. Recepción no dispone
+de una acción de rechazo para ellos. Los medicamentos recetados para llevar
+tienen resolución pendiente/entregada/no entregada. La no entrega guarda motivo,
+detalle cuando corresponde, actor, fecha y snapshot de la intención clínica.
+No modifica entregar, la receta ni el inventario, y excluye esa línea del total.
+
+Estudios solicitados no requieren resultado, archivo ni fecha de realización.
+Se completa el mismo registro después del cierre, conservando consulta original,
+solicitante, fecha de solicitud y auditoría. También se registran resultados
+externos sin consulta. Se mantienen las reglas de asignación del médico y los
+permisos de edición; no se otorgó acceso clínico a recepción.
+
+El total se calcula en SQL con servicios cobrables, consumos y entregas físicas.
+La calculadora recibe una sola moneda MXN/USD. El tipo de cambio lo configura
+la clínica con configuracion.editar; recepción puede usarlo al cobrar. No hay
+consulta de divisas en Internet. El pago conserva monto/moneda recibidos, tipo
+aplicado, equivalente MXN, cambio MXN, método, fecha y usuario. Los reintentos
+devuelven el pago original. Procesar una orden no implica pagarla.
+
+El recibo privado se genera desde el snapshot del pago. No implementa CFDI,
+pagos parciales, combinaciones de métodos, descuentos, cortesías ni devoluciones.
+
+2. MIGRACIÓN NUEVA
+supabase/migrations/20261204032726_clinical_flow_prevention_billing.sql
+
+No se modificó ninguna migración aplicada. El proyecto remoto inspeccionado fue
+yugbrcyrztwksiewzuvy; no se aplicó esta migración ni se alteraron datos remotos.
+
+Se reutilizan vacunacion, desparasitacion, estudio_clinico, movimiento_inventario,
+movimiento_lote, receta/receta_detalle, orden_recepcion, pago.detalle y archivos
+privados. Se agregan los metadatos de origen, estado, evidencia, idempotencia y
+auditoría necesarios, vínculos de aplicación/movimiento/archivo, nombre aplicado
+del producto, tipo_cambio_caja y la tabla administrativa resolucion_entrega.
+
+Los registros previos permanecen identificados como legacy. No se inventan
+orígenes, fechas ni precios para ellos. Se conserva RLS y el catálogo de 83
+permisos. Se agregan guardas por paciente/Tenant y RLS para la tabla nueva; los
+clientes no pueden escribir directamente las resoluciones. Superadmin sigue
+separado mediante app_metadata.super_admin. No se tocó service_role del frontend.
+
+3. DECISIONES Y COMPATIBILIDAD
+- Las nuevas notas usan pdf_version=5. Los renderizadores históricos permanecen.
+  Se imprimen todos los diagnósticos, tratamientos, medicamentos e indicaciones
+  por medicamento, cuidados de consulta, pronóstico y próxima fecha; prevención
+  únicamente identificada como aplicación de esa consulta. Estudios, anamnesis,
+  exploración completa, precios y notas administrativas quedan fuera del PDF.
+- receta.indicaciones y observaciones_administrativas se conservan en BD e
+  históricos. La nueva UI no los pide ni los envía silenciosamente como NULL.
+- El guard de entrega mantiene el soporte de receta_simple histórica. Para la
+  Nota única v4/v5 exige documento inmutable de la misma consulta/Tenant/revisión,
+  cédula válida, domicilio, especie y coincidencia de toda la línea prescrita.
+  Grupo I y sin clasificar siguen rechazados. No se fabrican documentos.
+- Los archivos opcionales se adjuntan después de guardar el registro, usando su
+  ID real como contexto. En un estudio pendiente primero se guarda el resultado.
+  Los archivos que formaron parte de evidencia clínica no se borran físicamente
+  al quitar o sustituir el vínculo actual; se preserva la referencia histórica.
+- La resolución administrativa conserva el UUID y snapshot del detalle, sin FK
+  rígida al detalle: la reapertura válida ya elimina/recrea líneas de receta.
+  El RPC verifica la relación antes de insertar y conserva la orden/Tenant/actor.
+- Se mantiene orden_recepcion y sus estados físicos. La proyección visible
+  distingue pendiente, lista para pago y pagada; anulada conserva su semántica.
+- Se bloquea la reapertura con pago o consumo/entrega física. Orden y consulta
+  se bloquean en un orden compatible con la entrega y sus FK.
+- Un consumo histórico sin precio detiene un cobro nuevo para revisión; no usa
+  el precio actual. La lectura remota final encontró 0 consumos sin precio y
+  0 órdenes no pagadas afectadas. Los pagos previos no se recalculan.
+- En report-catalog.js sólo cambió la etiqueta visible de órdenes. No se
+  corrigieron los pendientes conocidos de UTC/Tijuana, duración de Servicios
+  realizados ni escalabilidad/paginación de reportes.
+
+4. VALIDACIONES REALIZADAS
+Backend: npm.cmd test -> 330/330, sin fallos ni pruebas omitidas.
+Frontend: npm.cmd run lint -> OK; npm.cmd run build -> OK.
+git diff --check -> OK; además se revisó whitespace en archivos nuevos.
+
+UI: npm.cmd run test:ui -> siete suites completas, incluido el flujo nuevo.
+Además: global-ui.cjs -> 436 comprobaciones; phase9-ui.cjs -> 112 comprobaciones.
+El flujo nuevo cubre médico, recepción, administrador y Superadmin; solicitud y
+resultado sobre el mismo estudio, externo, antecedente sin consumo, aplicación
+sin doble movimiento, edición de evidencia física, receta, no entrega, efectivo
+insuficiente, USD/cambio MXN, pago, recibo y vistas de escritorio/móvil.
+
+SQL: node supabase/tests/run-clinical-flow-local.cjs -> OK, PostgreSQL 17 real y
+desechable. Ejecuta regresiones en su fase correspondiente y después del cambio:
+  clinical.sql
+  final_operations.sql
+  platform_support_branding.sql
+  phase9_reports.sql
+  single_consultation_note.sql
+  users_roles_permissions.sql
+  tenant_isolation.sql
+  clinic_operations_remote.sql
+  inventory_lots.sql
+  inventory.sql
+  clinical_flow.sql
+
+Son 11 suites distintas, 12 ejecuciones (reportes antes/después), con ROLLBACK.
+La regresión de permisos reconoce exactamente el permiso adicional de Fase 9;
+no se retiraron comparaciones de claves ni de defaults.
+
+Se verificaron aplicaciones atómicas, stock/FEFO/idempotencia, falta de stock,
+precios congelados, rechazo sin movimiento, total autoritativo, MXN/USD y cambio,
+snapshot histórico, mismo estudio completado tras cerrar, auditoría del médico
+asignado, archivos privados/históricos, roles, Tenant y acceso directo denegado.
+Los snapshots v4 se comparan antes/después sin alterar su contenido.
+También se entrega una receta controlada con una Nota v4 real generada por las
+funciones anteriores, sin receta_simple ficticia; se rechazan Grupo I, sin
+clasificar, cambios de dosis e indicaciones posteriores al snapshot.
+
+Pruebas de dos conexiones JWT independientes:
+  entrega vs no entrega;
+  resolución pendiente vs pago;
+  reintentos simultáneos de pago;
+  reapertura vs entrega física, sin deadlock ni reapertura contradictoria.
+Los fixtures comprometidos necesarios para concurrencia existen sólo en el
+clúster temporal, que se detiene y elimina. Las suites fuente conservan ROLLBACK.
+
+PDF: validate-clinical-flow-pdfs.cjs usa un snapshot y un recibo emitidos por la
+suite SQL real local, además de casos sintéticos identificados para paginación.
+Cinco casos: nota SQL (2 páginas), secciones seleccionadas (2), campos mínimos
+(1), texto extenso (15), recibo SQL (1). Se comprueban textos completos,
+omisiones, límites de página, secciones condicionales y firma. Se revisaron
+visualmente notas, continuaciones, recibo y capturas de UI.
+
+Las pruebas de navegador/HTTP con fixtures no se presentan como sustituto de
+SQL. No se realizó validación manual con usuarios reales ni cambios productivos.
+
+5. EVIDENCIAS LOCALES TEMPORALES
+SQL: C:\Users\guerr\AppData\Local\Temp\vettrack-flow-evidence-4UZfMV
+PDF: C:\Users\guerr\AppData\Local\Temp\vettrack-flow-pdfs-nrMn2O
+UI nuevo flujo: C:\Users\guerr\AppData\Local\Temp\vettrack-flow-browser-pv7cfs
+UI global: C:\Users\guerr\AppData\Local\Temp\vettrack-ui-recovery-yp7h7U
+UI Fase 9: C:\Users\guerr\AppData\Local\Temp\vettrack-phase9-browser-MGtMdf
+
+Para reproducir PDF, pasar sql-note.json del runner SQL y una carpeta temporal
+que contenga pdfjs-dist y @napi-rs/canvas. Estas herramientas no se agregaron a
+las dependencias de la aplicación. Los artefactos temporales no se versionan.
+
+6. PENDIENTES REALES
+Revisar/aplicar la migración incremental en el proyecto real mediante el flujo
+autorizado de migraciones; desplegar backend y frontend juntos; validar con
+cuentas clínicas reales y Storage real después del despliegue. Configurar el
+tipo de cambio de caja antes de recibir USD. Commit/push/merge no realizados.
+Los tres pendientes previos de reportes citados arriba permanecen fuera de este
+cambio. No hay fallos locales de pruebas pendientes.
+
+7. ARCHIVOS DEL CAMBIO Y GIT STATUS
+La lista exacta se genera a continuación. M = modificado; ?? = archivo nuevo.
+
+ M backend/controllers/clinical.controller.js
+ M backend/controllers/files.controller.js
+ M backend/controllers/final-operations.controller.js
+ M backend/controllers/inventory.controller.js
+ M backend/routes/clinical.routes.js
+ M backend/routes/final-operations.routes.js
+ M backend/services/clinical-pdf.js
+ M backend/services/report-catalog.js
+ M backend/tests/clinical.test.js
+ M backend/tests/final-operations.test.js
+ M backend/tests/inventory.test.js
+ M frontend/package.json
+ M frontend/src/App.tsx
+ M frontend/src/components/StatusBadge.tsx
+ M frontend/src/design-system.css
+ M frontend/src/lib/clinical.ts
+ M frontend/src/lib/files.ts
+ M frontend/src/lib/final-operations.ts
+ M frontend/src/pages/Clinica.tsx
+ M frontend/src/pages/Expediente.tsx
+ M frontend/src/pages/FinalOperations.tsx
+ M frontend/src/pages/OrdenesRecepcion.tsx
+ M frontend/src/pages/Usuarios.tsx
+ M frontend/tests/clinical-ui.cjs
+ M frontend/tests/final-ux-ui.cjs
+ M frontend/tests/fixtures/platform-browser.cjs
+ M frontend/tests/global-ui.cjs
+ M frontend/tests/platform-ui.cjs
+ M supabase/tests/users_roles_permissions.sql
+?? backend/controllers/clinical-flow.controller.js
+?? backend/scripts/validate-clinical-flow-pdfs.cjs
+?? backend/services/clinical-pdf-v5.js
+?? backend/services/consultation-note-v5.js
+?? backend/services/payment-receipt.js
+?? backend/tests/clinical-pdf-v5.test.js
+?? docs/VALIDACION_FLUJO_CLINICO_COBRO.txt
+?? frontend/src/components/ClinicalFlowEditor.tsx
+?? frontend/tests/clinical-flow-ui.cjs
+?? frontend/tests/fixtures/clinical-flow-browser.cjs
+?? supabase/migrations/20261204032726_clinical_flow_prevention_billing.sql
+?? supabase/tests/clinical_flow.sql
+?? supabase/tests/run-clinical-flow-local.cjs
+
+Total de archivos de esta tarea: 42
+Archivo previo adicional, sin tocar: ?? docs/CONTEXTO_VETTRACK_PARA_CHATGPT.txt
+
+8. INCIDENCIAS DE VALIDACIÓN RESUELTAS
+La primera ejecución SQL detectó que los RPC públicos invoker necesitaban
+EXECUTE sobre los despachadores privados nuevos. Se restauró ese permiso sólo
+para los despachadores que validan actor/permisos/Tenant; los anteriores quedaron
+revocados. La regresión mantuvo el rechazo Cross-Tenant con el código esperado.
+La suite antigua esperaba 82 permisos y ahora comprueba las 83 claves exactas de
+Fase 9, además de los defaults; no se relajaron sus comparaciones de seguridad.
+
+Se corrigieron fixtures que seleccionaban un detalle por posición de UUID o
+confundían dos IDs ausentes. La UI anterior esperaba el texto "procesada" y
+adjuntar un estudio antes de tener registro; esos casos se adaptaron al estado
+visible "lista para pago" y al registro/adjunto en dos pasos. Las assertions de
+stock, privacidad, pago único y permisos siguen ejecutándose.
+
+La revisión del replay de aplicaciones físicas detectó el ID de paciente del
+payload almacenado: la UI lo retira antes de enviar y el backend lo restablece
+exclusivamente desde la ruta validada. Se agregó un caso de navegador que guarda
+la evidencia sin repetir el consumo. Los avisos de fuentes del renderizador de
+pruebas se resolvieron con su ruta local de fuentes; no cambiaron los PDFs viejos.
+
+Los comandos npm deben ejecutarse dentro de backend o frontend; la raíz no tiene
+package.json. Las ejecuciones finales en sus directorios terminaron con éxito.
+No hay errores de pruebas sin resolver al cerrar este informe.

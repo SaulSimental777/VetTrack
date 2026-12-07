@@ -1,0 +1,184 @@
+VETTRACK — INSTALACIÓN REMOTA PARA USO LOCAL
+Fecha/hora de cierre: 2026-12-03 22:22:05 America/Tijuana.
+
+ALCANCE CORREGIDO
+Frontend local + Backend local + Supabase remoto.
+Se sustituye el informe anterior, que había interpretado hosting/producción.
+No se desplegó a hosting, no se configuró CI/CD y no se evalúa merge.
+La falta de PITR confirmado y de clínica de prueba no se usó como bloqueo.
+No se ejecutó restauración ni se inventaron datos clínicos para probar.
+
+RESULTADO
+Migración aplicada: SÍ.
+Proyecto: VetTrack / yugbrcyrztwksiewzuvy / ACTIVE_HEALTHY.
+Archivo aplicado sin modificar:
+supabase/migrations/20261204032726_clinical_flow_prevention_billing.sql
+SHA256: 7d3ac79de44aee67313f54c38dd35c8f1e756f99ec2aabbab72b8070f50fda8e
+Mecanismo: Supabase apply_migration; resultado success=true.
+
+REGISTRO DE MIGRACIONES
+Antes: 16 migraciones, 0 aplicaciones de la versión local 20261204032726.
+Después: 17 migraciones.
+Nombre registrado: clinical_flow_prevention_billing.
+Versión remota registrada: 20261204061537.
+Registros de ese nombre: 1. Registros de esa versión: 1.
+Supabase MCP asignó esta versión al aplicar; el timestamp del archivo local
+no se reescribió ni se forzó manualmente sobre schema_migrations.
+statements contiene una entrada con el SQL completo aplicado.
+MD5 del SQL registrado: 294896438a3830b8c6f890da04f94680.
+MD5 del archivo autorizado: 294896438a3830b8c6f890da04f94680.
+Coinciden exactamente. No se aplicó ningún script alternativo o de pruebas.
+Las migraciones históricas locales/remotas no se modificaron.
+
+VERIFICACIÓN ESTRUCTURAL REMOTA — SÍ
+Se consultaron catálogos PostgreSQL, information_schema, policies y privilegios.
+No se insertaron fixtures, pacientes, consultas, pagos ni antecedentes de prueba.
+
+Columnas:
+- veterinaria.tipo_cambio_caja nullable, sin default inventado, >0 y <=10000.
+- movimiento_inventario.nombre_producto_aplicado.
+- Vacunación y desparasitación: registro_tipo/origen/evidencia, actor/fecha,
+  idempotencia/solicitud/auditoría, producto/movimiento/archivo por Tenant.
+- id_consulta permite NULL para antecedentes de ambos tipos.
+- Estudios: estado/origen/indicación/fecha de solicitud, solicitante/registro/
+  completado, auditoría/idempotencia/solicitud; consulta y fecha realizadas nullable.
+- Se retiraron los defaults legacy para altas futuras.
+Se verificaron las 37 columnas nuevas esperadas; además se comprobaron las
+cuatro columnas existentes cuya nulabilidad cambió, 41 entradas inspeccionadas.
+
+resolucion_entrega:
+- Existe, RLS habilitado y 0 filas.
+- Snapshot de prescripción JSONB NOT NULL conservado para auditoría interna.
+- PK, UNIQUE(id_orden,id_detalle), FK orden/Tenant y actor/Tenant.
+- Motivos y detalle requerido para otro, con límite de longitud.
+- Siete constraints validadas y cuatro índices explícitos creados.
+
+Constraints / índices / FKs:
+- Once constraints añadidas o reemplazadas con nombre explícito: presentes
+  y validadas, incluidas FKs preventivas producto/movimiento/archivo por Tenant.
+- Checks inline de tipos/orígenes/evidencia/estados y metadatos presentes.
+- estudio_ciclo_check exige solicitado propio con consulta/indicación/fecha,
+  sin resultado/realización/archivo; finalizado con fecha/resultado/actor.
+- Categorías nuevas de archivos instaladas.
+- Dieciocho índices explícitos de la migración presentes, válidos y listos.
+- Los cincuenta índices de las tablas inspeccionadas están válidos/listos.
+
+Triggers:
+- clinical_scope activo en vacunacion, desparasitacion y estudio_clinico.
+- preventive_file activo en vacunacion y desparasitacion.
+- estudio_file, veterinaria_file, future_document_branding y
+  zz_phase9_document_style siguen presentes y activos.
+
+Funciones / RPC:
+- Los cuerpos de las 22 funciones creadas/reemplazadas coinciden por MD5
+  con el SQL autorizado; cero discrepancias.
+- Incluye flujo preventivo/estudios, identidad física, DTO de no entrega,
+  estado de cobro común, uso FEFO/precio, reapertura, historia, archivos y caja.
+- inv_api_before_clinical_flow y fin_api_before_clinical_flow preservan
+  las implementaciones delegadas con EXECUTE revocado a clientes.
+- Todas las 24 funciones inspeccionadas tienen search_path vacío.
+- No se cambió el código para resolver avisos del Advisor ni funcionalidad extra.
+
+RLS / POLICIES / GRANTS — VERIFICADOS
+Las nueve tablas inspeccionadas tienen RLS:
+archivo_clinica, desparasitacion, documento_clinico, estudio_clinico,
+movimiento_inventario, orden_recepcion, pago, resolucion_entrega, vacunacion.
+En las nueve: authenticated y anon sin INSERT/UPDATE/DELETE directos.
+anon sin SELECT en ellas.
+resolucion_entrega sin SELECT directo para authenticated; el snapshot interno
+no queda expuesto mediante la tabla.
+resolution_read valida Tenant y orden_recepcion.ver; ocho policies inspeccionadas.
+Los siete helpers nuevos y los dos dispatchers previos no admiten EXECUTE
+desde PUBLIC/anon/authenticated/service_role.
+vettrack_flujo_clinico permite EXECUTE a authenticated, no a anon/service_role;
+los helpers internos conservan controles de actor, rol, permiso y Tenant.
+Los dispatchers inv_api/fin_api mantienen EXECUTE para el invoker público existente.
+
+Verificación adicional desde la configuración real del backend local:
+HEAD de resolucion_entrega con cliente administrativo: HTTP 200, count=0.
+SELECT limitado a cero filas con cliente anon: HTTP 401, SQLSTATE 42501.
+Se verificó conectividad y denegación sin leer snapshot ni escribir filas.
+
+TIPO DE CAMBIO
+Nueve clínicas; cero valores configurados; nueve NULL.
+No se asignó un TC ficticio.
+El cuerpo de fin_api instalado conserva configuración por configuracion.editar,
+lectura de caja desde orden_pago, MXN con factor 1 y rechazo de USD sin TC.
+Estas reglas se comprobaron por instalación/cuerpo idéntico al ya validado
+localmente, sin generar pagos remotos.
+
+HISTORIA — CONSERVADA POR LECTURA
+Conteos anteriores y posteriores idénticos:
+perfiles 13; pacientes 9; consultas 13; documentos 32;
+vacunaciones 1; desparasitaciones 0; estudios 1; pagos 5.
+La vacunación existente permanece legacy con origen/evidencia nulos.
+El estudio existente permanece legacy con origen nulo.
+No se inventaron actores, fechas, procedencia, evidencia ni precios.
+Documentos por versión de la captura anterior: v2=19, v3=9, v4=1, sin_version=3.
+Huella de documentos antes/después idéntica:
+e6e477706e29004099978089b2833dfb.
+Huella de pagos antes/después idéntica:
+ba6022543278b83593d604f8e00eae6f.
+No se recalcularon pagos ni se reescribieron snapshots históricos.
+
+STORAGE
+clinic-assets y clinic-files continúan privados.
+Categorías y helpers de vínculo de vacuna/desparasitación/estudio instalados.
+No se subieron, borraron ni reemplazaron archivos clínicos.
+No se simularon uploads ni actividad autenticada de una clínica.
+
+BACKEND Y FRONTEND LOCALES — LISTOS
+Ambos .env apuntan a yugbrcyrztwksiewzuvy; no se imprimieron claves.
+La clave anon coincide entre backend y frontend y se verificó su conexión.
+VITE_API_URL continúa en http://localhost:3000.
+Carga completa del backend con require('./index.js'): BACKEND_LOCAL_READY.
+No se dejó un servidor de prueba corriendo; el usuario lo iniciará localmente.
+Frontend npm.cmd run build: PASS, TypeScript + Vite, exit 0.
+La implementación D1/D2/D3/D4/D7 y pruebas previas permanecen intactas.
+No se repitieron suites clínicas contra remoto ni se escribieron datos falsos.
+La prueba manual funcional del usuario es el siguiente paso; no se presenta
+como realizada por estas comprobaciones de estructura y lectura.
+
+ADVISORS — LEÍDOS, SIN CORRECCIONES FUERA DEL ALCANCE
+Security/performance/health completos; cero hallazgos critical.
+Aviso nuevo esperado: authenticated_security_definer_function_executable
+en public.vettrack_flujo_clinico. Es el RPC autenticado autorizado, intencional:
+anon no ejecuta; los helpers validan rol/permiso/actor/Tenant; cuerpos idénticos
+a los probados localmente. No se alteró el diseño ni se revocó el RPC requerido.
+[Detalle del aviso SECURITY DEFINER](https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable)
+
+Otros avisos observados: protección de contraseñas filtradas desactivada,
+policies permisivas múltiples de especialidades, objetos SELECT visibles en
+GraphQL autenticado, tablas antiguas con RLS sin policies, FKs sin índice e
+índices sin uso (incluidos índices recién creados). No son errores SQL de
+aplicación; no se corrigieron en esta intervención.
+No hay una captura completa de Advisors inmediatamente anterior a esta
+aplicación para certificar el delta de todos los hallazgos; se distingue el
+RPC nuevo por ser un objeto creado aquí. Las policies/objetos antiguos y
+Auth no se modificaron por esta migración.
+[Seguridad de contraseñas](https://supabase.com/docs/guides/auth/password-security#password-strength-and-leaked-password-protection)
+[Policies múltiples](https://supabase.com/docs/guides/database/database-linter?lint=0006_multiple_permissive_policies)
+[Exposición GraphQL autenticada](https://supabase.com/docs/guides/database/database-linter?lint=0027_pg_graphql_authenticated_table_exposed)
+[RLS sin policies](https://supabase.com/docs/guides/database/database-linter?lint=0008_rls_enabled_no_policy)
+[FKs sin índice](https://supabase.com/docs/guides/database/database-linter?lint=0001_unindexed_foreign_keys)
+[Índices sin uso](https://supabase.com/docs/guides/database/database-linter?lint=0005_unused_index)
+
+ERRORES
+Ningún error SQL al aplicar ni discrepancia de estructura/cuerpos esperados.
+La conexión Node dentro del sandbox devolvió status 0; la misma comprobación
+de solo lectura con red habilitada pasó (200 y denegación anon 401/42501).
+No requirió cambios del backend, claves, datos ni esquema.
+PITR/backup reciente no confirmado: advertencia informativa, no bloqueo.
+No se ejecutó ni preparó procedimiento de restauración.
+
+GIT Y ALCANCE FINAL
+Rama: feature/consulta-expediente-cobro.
+Commit: c7c8ed50cdd6cc2cd4182bc1e9d08ba54982a57e.
+Sin commit nuevo, push, merge, hosting o CI/CD.
+Sin escrituras en companero / SaulSimental777/VetTrack.
+Sin cambios a los pendientes antiguos de reportes UTC/Tijuana, duración o paginación.
+El SQL autorizado conserva su hash. El único archivo local ajustado en esta
+aplicación es este informe para corregir alcance y registrar la instalación.
+El working tree previo se conserva sin preparar; diff-check correcto.
+Estado: INSTALADO Y LISTO PARA QUE EL USUARIO PRUEBE LOCALMENTE.
+No se emite criterio APTO/NO APTO PARA MERGE porque merge queda fuera del alcance.

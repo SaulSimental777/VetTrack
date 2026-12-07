@@ -1,0 +1,489 @@
+VETTRACK — RONDA FINAL DE CORRECCIONES
+Fecha local: 6 de diciembre de 2026, America/Tijuana.
+Rama: feature/consulta-expediente-cobro
+Commit conservado: c7c8ed50cdd6cc2cd4182bc1e9d08ba54982a57e
+No se hizo commit, push ni merge. Cero escrituras en companero.
+
+Se trabajó sobre los cambios locales existentes. La comparación de alcance usa
+una copia del estado al comenzar esta tarea, no únicamente el diff contra HEAD.
+No se modificaron migraciones ya aplicadas ni los módulos operativos validados.
+
+1. PDF DE MEDICAMENTOS
+Las notas nuevas v6 utilizan tabla con: Medicamento, Concentración/presentación,
+Dosis, Frecuencia, Duración, Vía e Indicaciones. Celdas multilínea, partición de
+filas largas, salto de página y encabezados repetidos. Sin principio activo,
+cantidad, precio, inventario ni datos administrativos.
+El resto de la nota conserva sus secciones y diseño.
+Para preservar también las notas v6 históricas, el snapshot nuevo incorpora
+pdf_medication_layout=table_v1. Los snapshots sin ese marcador conservan el
+renderizador de bloques anterior. No se reescribe ningún documento existente.
+Se comparó un PDF histórico v6 contra el renderizador de inicio de sesión:
+bytes idénticos, SHA256 51e510d7cf95022942875167dc3b9d9233e36ceba8ec3e63cbfd7401e5e8292f.
+v4/v5 y los demás tipos históricos conservan sus rutas/versiones.
+
+2. ADJUNTOS DE ESTUDIOS
+Se reutilizan archivo_clinica y el bucket privado clinic-files. No hay otra
+tabla de adjuntos ni se crea un estudio por archivo. contexto_id apunta al
+id_estudio existente; al confirmar la carga queda vinculado inmediatamente.
+Se guarda nombre original, MIME, tamaño, fecha, usuario y Tenant, según los
+campos ya existentes. El archivo conserva sus bytes originales y SHA256.
+Después de completar el mismo estudio se pueden cargar varios archivos.
+Formatos: PDF, JPG/JPEG, PNG, XLS, XLSX y CSV; máximo 10 MB por archivo.
+La validación de contenido original verifica firma/estructura y tipo; las
+hojas solo se admiten en resultados de estudios, no en logos/compras/otros.
+Consulta y Expediente muestran nombre, formato, tamaño, fecha, cargado por,
+Abrir y Descargar. Excel/CSV se descargan como archivo, sin convertirlos.
+No se insertan dentro de la Nota de Consulta PDF.
+GET /api/archivos/estudio/:id llama el RPC protegido
+vettrack_archivos_estudio. Requiere rol clínico autorizado, estudios.ver,
+cuenta activa y Tenant válido. La carga conserva estudios.editar.
+Recepción, anónimo y otro Tenant quedan bloqueados. Se mantienen los enlaces
+legacy de un archivo y los enlaces externos históricos existentes.
+La carga usa el backend privilegiado ya existente después de autorización;
+la lectura usa JWT y las policies privadas existentes. El frontend no recibe
+service_role, rutas de Storage ni datos sensibles de Auth.
+
+3. UX COMPRAS
+Cada tarjeta separa información y acciones. En escritorio aprovecha el ancho
+con dos columnas; en móvil se apilan. Recibir tiene prioridad visual; Marcar
+no recibida y Cancelar permanecen separados. Conserva fechas, proveedor,
+referencia, estado, productos, cantidades, precios, total y documento.
+No se modificaron las operaciones ni los estados de compra.
+
+4. RESUMEN DE RECEPCIÓN
+La confirmación agrupa todos los lotes de cada producto. Recepciones recientes
+también agrupa visualmente sus filas por producto, mostrando lote, cantidad,
+precio y caducidad. No cambia cantidades ni precios, ni modifica el orden del
+payload de recepción. El test confirma A/B/A en el payload y A/A/B en el resumen.
+El procesamiento de lotes, recepción y FEFO sigue siendo el existente.
+
+5. UX ORDEN DE COBRO
+Después de Productos adicionales se separan Entregas pendientes y Cobro.
+Revisar entregas aparece cuando corresponde a un estado pendiente y hay
+permisos; revisar pago y registrar revisión conservan sus handlers/guards.
+No cambia el flujo consulta → orden → adicionales → entrega → lista para pago
+→ pago. No se modifica el componente operativo de productos adicionales.
+
+6. RECIBO MXN/USD
+En MXN se ocultan Tipo de cambio de caja: 1 y Equivalente MXN; mantiene total,
+método, recibido y cambio. En USD conserva moneda, importe recibido, tipo de
+cambio, equivalente y cambio. Es presentación: no cambia cálculos, importes,
+snapshots de pagos ni las funciones autoritativas de cobro.
+El caso visual 1792/2000/208 MXN está cubierto por prueba.
+
+7. POS CON RECETA
+Muestra el aviso solicitado de receta VetTrack y la falta de recetas elegibles.
+Si no hay recetas, no muestra un selector vacío. Agregar y Confirmar quedan
+deshabilitados mientras la selección carece de una receta válida.
+Con recetas elegibles muestra paciente, propietario y cantidad autorizada,
+sin dosis/diagnóstico ni otros datos clínicos innecesarios.
+No se aceptan recetas externas. No cambia el endpoint/RPC ni sus guards.
+
+8. KPIs VENTAS
+Ventas realizadas, Ingresos por ventas, Producto más vendido y Método de pago
+más usado. Respeta filtros de periodo/origen/estado y conserva la tabla.
+Los ingresos solo suman líneas de producto con pago registrado; los servicios
+y usos clínicos no se transforman en ventas de productos.
+
+9. KPIs INGRESOS POR VENTAS
+Ingresos por ventas, Ticket promedio de ventas, Producto con mayor ingreso,
+Método de pago más usado. El ticket divide ingresos de productos pagados por
+pagos únicos correspondientes; el método cuenta pagos, no renglones.
+La tabla Ingreso registrado conserva sus columnas y agrupación por fecha.
+
+10. PAGOS
+El reporte Pagos mantiene SQL, fuente, permisos, filtros, KPIs, tabla y Excel.
+La nueva función de reportes delega ese origen íntegramente al dispatcher
+anterior. Hay pruebas de igualdad del resultado SQL y del contrato de KPIs/
+Excel. Las operaciones de pago y su cálculo no fueron editadas.
+
+11. AGOTADOS EN INVENTARIO ACTUAL
+Ver agotados permite abrir el conjunto exacto del KPI y volver a Ver todos.
+Cuenta únicamente productos activos con stock disponible=0, aunque conserven
+mercancía física no utilizable. Los retirados/inactivos quedan fuera del conteo
+y se identifican como Inactivo en el listado general. Pantalla y Excel
+conservan el mismo filtro. No cambia el saldo físico ni la disponibilidad.
+
+12. PRODUCTOS MÁS VENDIDOS
+KPIs: producto líder, unidades, ingreso generado y número de ventas.
+Tabla: Ranking, Producto, Cantidad vendida, Número de ventas, Ingreso generado,
+Precio promedio de venta, Participación sobre ingreso vendido y Última venta.
+Precio promedio ponderado por cantidad; participación respecto al ingreso de
+productos del conjunto filtrado. Mantiene periodo y añade origen Todas/POS/
+consulta. Conserva precios y nombres congelados, incluso con producto retirado
+o con precio de catálogo modificado después de cobrar.
+
+13. CAUSA Y CORRECCIÓN DEL REPORTE DE VENDIDOS
+La fuente anterior leía movimientos de inventario, con fecha de consumo/salida
+y sin la relación comercial completa con el pago y el snapshot de adicionales.
+Además aplicaba la comparación genérica de día que podía excluir el final del
+día local. Ahora usa la misma proyección comercial congelada de Ventas y sus
+filtros de Tijuana; incluye POS pagado y adicionales de consulta pagada, una
+línea por producto de la venta real, sin duplicar pagos ni contar servicios,
+compras, prescripciones sin entrega o consumo clínico.
+Las entregas de receta comunes no se convierten en ventas nuevas mediante
+este reporte; una venta POS con receta válida ya registrada conserva su
+identidad comercial propia.
+
+14. CAUSA Y CORRECCIÓN DEL REPORTE DE UTILIZADOS
+El origen de uso_clinico era correcto; el filtro genérico truncaba la fecha
+UTC al día y podía excluir consumos del final del día de Tijuana. Se reprodujo
+el fallo con una vacuna, una desparasitación y un uso genérico reales en el
+PostgreSQL temporal. La fuente corregida usa límites del día de Tijuana y solo
+movimientos físicos tipo uso_clinico. No cuenta ventas, receta, compras ni ajustes.
+
+15. MOVIMIENTOS — USUARIO
+Se añade Realizado por con nombre legible mediante join de perfil y el mismo
+Tenant. Se incluye en pantalla y Excel. No se muestran UUID como nombre ni se
+modifican registros del ledger, cantidades o actores almacenados.
+
+16. CAUSA Y CORRECCIÓN DE COMPRAS
+Se reprodujo una compra actual recibida, dividida entre lotes, a las 23:30 de
+Tijuana (día siguiente UTC). La comparación genérica anterior la excluía del
+periodo local; los nuevos límites la incluyen. Se mantiene compra/compra_detalle
+como fuente, un registro por compra y los importes existentes, sin multiplicar
+el total por cada lote recibido. No se cambia recepción ni cálculo de compras.
+No se extrajeron las filas operativas reales del ejemplo del usuario.
+
+17. EXCEL
+Los reportes mencionados en esta corrección incorporan sus KPIs antes del
+detalle y en Resumen. UI y Excel llaman la misma función de summary; no hay dos
+cálculos distintos. Ventas, Ingresos, Productos más vendidos, Inventario actual,
+Productos utilizados, Movimientos y Compras tienen esa ampliación.
+El detalle conserva su información y encabezados congelados; los números y
+porcentajes tienen formato adecuado. No se alteraron las exportaciones de
+Pagos ni de reportes ajenos al alcance.
+
+18. PESO ACTUAL
+Un trigger al guardar peso/estado/fecha de inicio de consulta bloquea la fila
+del paciente y deriva su peso de la consulta válida más reciente del mismo
+Tenant, por fecha_inicio y desempate estable. No usa actualizado_en: editar una
+consulta vieja no la convierte artificialmente en la más reciente.
+Guardar el mismo valor también sincroniza el perfil. Finalizar y reabrir pasan
+por la misma derivación, sin cambiar sus reglas. Un peso nulo no sustituye otro
+peso válido. Si no hay peso válido, no inventa uno.
+Las consultas conservan sus propios pesos y los documentos congelados no se
+reescriben. La migración no hace backfill de pacientes ni toca pesos actuales;
+la sincronización ocurre en las operaciones futuras solicitadas.
+La prueba de dos guardados concurrentes confirma que gana la visita más
+reciente, conservando los dos pesos históricos y el PDF anterior.
+
+19. NAVEGACIÓN
+Configuración se muestra en CONFIGURACIÓN junto con Usuarios y Ayuda y soporte,
+según los permisos visibles. Sin cambios de ruta, endpoint, permiso ni backend.
+
+20. ARCHIVOS MODIFICADOS
+La lista de archivos de esta tarea y el estado completo acumulado de Git
+se incorporan en la evidencia final de este documento.
+
+21. MIGRACIÓN NUEVA
+supabase/migrations/20261207043010_final_clinical_reports_study_attachments.sql
+Creada con el CLI, validada en PostgreSQL desechable.
+Nombre: final_clinical_reports_study_attachments
+Aplicación remota: SÍ, una sola aplicación y sin error SQL.
+Versión registrada por MCP: 20261207050251.
+SHA256 del archivo local:
+baf710261008e7edc8204dfa3da6c64450f2b2f000b59b9de4862c8b91ee3fe7
+Hash MD5 normalizado local/remoto, idéntico:
+072aa14943ea974b87d2ca530521e19e
+Ninguna migración histórica modificada.
+
+22. BACKEND
+npm.cmd test: 368 pruebas PASS, cero fallos y cero omitidos.
+Incluye los nuevos KPIs, Excel, MXN/USD, hojas originales, archivos privados,
+autorización antes de Storage, y toda la regresión previa.
+
+23. FRONTEND
+npm.cmd run lint: PASS.
+npm.cmd run build: PASS.
+
+24. UI
+npm.cmd run test:ui: PASS, las 11 suites completas.
+La nueva suite pasó también de forma aislada, con capturas de escritorio/tablet/móvil.
+Incluye adjuntos originales múltiples, descarga, receta vacía/elegible, resumen
+agrupado, payload sin cambios, tarjetas, jerarquía, KPIs, Excel y agotados.
+
+25. SQL
+node supabase/tests/run-clinical-flow-local.cjs --final-round: PASS.
+16 suites únicas, con regresiones ejecutadas otra vez contra el esquema final:
+clinical, final_operations, platform_support_branding, phase9_reports,
+single_consultation_note, users_roles_permissions, tenant_isolation,
+clinic_operations_remote, inventory_lots, inventory, clinical_flow,
+clinical_flow_corrections, stock_sales_reporting, clinical_commerce,
+user_governance_inventory_lifecycle y final_round.
+Las suites conservan BEGIN/ROLLBACK. Las carreras usan solo fixtures sintéticos
+persistidos dentro de un PostgreSQL temporal local eliminado al terminar.
+No se ejecutó ninguna suite de fixtures en Supabase remoto.
+Concurrencia: entregas/cobro, resolución, vacunas/desparasitación, reapertura,
+POS/idempotencia, última existencia, receta/orden, retiro/venta, último admin,
+y peso antiguo/reciente. Sin sobreventa, duplicados ni deadlocks.
+
+26. RLS/TENANT
+Pruebas locales: PASS. Anon, recepción clínica no autorizada y otro Tenant se
+rechazan en adjuntos/Storage. Los guards de clínica, ventas, permisos y peso se
+conservan. Verificación remota: RLS, policies y grants de tablas idénticos antes/
+después. Ninguna tabla pública quedó sin RLS. RPC de estudio invoker, con
+search_path vacío, autenticado autorizado y EXECUTE revocado a anon.
+
+27. REPORTES
+PASS en SQL, backend y nueva UI. Incluye frontera UTC/Tijuana, dos orígenes,
+precios congelados, consumo real preventivo/genérico, compra dividida por lotes,
+actor legible, agotados activos y KPIs idénticos para Excel.
+Pagos se verifica por contrato anterior, sin cambiar su resultado.
+
+28. PDF
+Validados normal, escaso, snapshot SQL completo y 12 medicamentos con textos
+largos: 1, 1, 1 y 14 páginas. Texto completo, sin recortes, encabezados repetidos,
+firma única en última página y límites de página respetados.
+v6 histórico: comparación binaria idéntica con el renderer inicial.
+v4/v5 y snapshots históricos: regresiones PASS.
+Recibo USD conserva conversión; MXN no imprime los dos datos redundantes.
+
+29. ARCHIVOS/STORAGE
+PASS: firma PDF/PNG/JPEG, estructura XLS/XLSX, CSV original, tamaño y MIME,
+rechazo de archivos simulados/malformados, seis formatos en el mismo estudio,
+acceso privado, actor/fecha y rechazo Cross-Tenant/no clínico.
+No se extraen ZIP a disco ni se ejecuta contenido de hojas. Se almacenan los
+bytes originales. Los archivos de estudio confirmados quedan asociados y
+conservan la protección existente contra borrar evidencia vinculada.
+
+30. DIFF-CHECK
+git diff --check: PASS. Git puede avisar futura conversión LF/CRLF; no hay
+errores de whitespace en el diff. No se hizo stage.
+
+31. SUPABASE
+Proyecto autorizado: yugbrcyrztwksiewzuvy, VetTrack.
+Solo se inspeccionó estructura y configuración; no hubo pruebas clínicas,
+pacientes, estudios, archivos ni pagos ficticios remotos.
+Aplicación y comprobaciones finales: PASS.
+La comparación de hashes de todas las funciones existentes solo registra cambios
+en private.cl_raw, private.platform_api y private.report_rows, los tres dispatchers
+documentados. Sus cuerpos anteriores se conservan en delegates internos revocados.
+Las funciones SQL de pagos/cobro, FEFO, recepción de compras, entrega de receta,
+productos adicionales, retiro/reactivación, permisos y jerarquía no cambiaron.
+Instalados: trigger de peso, índice de consulta reciente, RPC/listado de archivos
+de estudio, restricción MIME condicionada a estudios y formatos del bucket.
+clinic-files sigue privado y con límite 10 MB; clinic-assets no cambia.
+No se hicieron backfills ni escrituras clínicas de prueba remotas.
+
+32. GIT STATUS
+Se conserva el estado sucio previo de 46 archivos modificados y 52 sin
+seguimiento. No se descartaron cambios ajenos a esta corrección.
+Estado final acumulado: 50 archivos modificados y 61 sin seguimiento,
+incluido este informe. Sin stage. La lista íntegra se adjunta abajo.
+
+33. RAMA
+feature/consulta-expediente-cobro
+34. COMMIT ACTUAL
+c7c8ed50cdd6cc2cd4182bc1e9d08ba54982a57e
+Commit nuevo: NO.
+35. PUSH: NO.
+36. MERGE: NO.
+Escrituras en companero/SaulSimental777: CERO.
+
+37. PENDIENTES/LIMITACIONES REALES
+La prueba manual final del usuario se hará con frontend/backend locales.
+No se hizo despliegue, CI/CD ni preparación de hosting.
+La revisión automática rechazó la lectura de movimientos/compras reales por
+contener información operativa sensible. No se intentó eludir ese rechazo.
+Se completó el diagnóstico con código, metadatos de esquema y escenarios
+reproducibles locales, sin solicitar ni extraer esos registros reales.
+Advisors Security, Performance y Health: comprobaciones completas.
+Sin advertencias de seguridad nuevas; se conservan los hallazgos anteriores:
+leaked password protection deshabilitada 1, RPC público SECURITY DEFINER 1,
+policies permisivas múltiples 2, tablas GraphQL autenticadas 25, RLS sin
+policies 2 y FK sin índice 19.
+Índices sin uso: 71 antes, 72 después. Nuevo aviso informativo del índice
+consulta_paciente_peso_reciente_idx, recién creado con idx_scan=0, que cubre la
+selección temporal del peso. No se generó actividad ficticia para alterar sus
+estadísticas. No se eliminaron índices ni se corrigieron asuntos fuera de alcance.
+Referencia del aviso:
+https://supabase.com/docs/guides/database/database-linter?lint=0005_unused_index
+Referencias de hallazgos preexistentes:
+https://supabase.com/docs/guides/auth/password-security#password-strength-and-leaked-password-protection
+https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable
+https://supabase.com/docs/guides/database/database-linter?lint=0006_multiple_permissive_policies
+https://supabase.com/docs/guides/database/database-linter?lint=0027_pg_graphql_authenticated_table_exposed
+https://supabase.com/docs/guides/database/database-linter?lint=0008_rls_enabled_no_policy
+https://supabase.com/docs/guides/database/database-linter?lint=0001_unindexed_foreign_keys
+
+PIEZAS COMPARTIDAS TOCADAS Y MOTIVO
+
+- Proyección/renderizador v6 y cl_raw: campos de tabla y un metadato de diseño
+  para snapshots nuevos; renderer de v6 histórico preservado byte por byte.
+- receiptLines: solo presentación de conversión MXN; cálculo y snapshots intactos.
+- reports/summary/workbook/presentation: una función de KPIs compartida por UI y
+  Excel. Solo cambian los reportes enumerados; Pagos y otros contratos se prueban.
+- Dispatcher SQL de reportes: cuatro fuentes corregidas, con delegación íntegra
+  del resto. Sin modificar RLS ni roles ni operaciones de inventario/cobro.
+- Archivos: se amplía únicamente estudios_resultado para hojas; tipos previos y
+  otros consumidores conservados. Lectura nueva lista metadatos clínicos protegidos.
+- ClinicalSummary: inserta Archivos adjuntos solo en filas de estudio. Vacunas,
+  desparasitación, otros resúmenes y enlaces legacy conservan su comportamiento.
+- Inventario/InventoryLots/Ordenes: presentación y agrupación de acciones/datos;
+  los handlers y payloads operativos se conservan.
+- Trigger de peso: sincronización solicitada en perfil, sin reescribir consultas
+  ni documentos ni alterar autorización, cierre, reapertura o entrega.
+
+EVIDENCIA FINAL
+PDFs nuevos, texto y render:
+C:\Users\guerr\AppData\Local\Temp\vettrack-commerce-pdfs-hemVkq
+SQL/snapshots de la última ejecución completa:
+C:\Users\guerr\AppData\Local\Temp\vettrack-commerce-evidence-fIQUP5
+C:\Users\guerr\AppData\Local\Temp\vettrack-flow-evidence-9EjCr3
+Nueva suite UI final:
+C:\Users\guerr\AppData\Local\Temp\vettrack-final-round-browser-jdwyJ2
+Estas carpetas contienen evidencia local sintética y pueden desaparecer al
+limpiarse el directorio temporal. No incluyen datos clínicos remotos.
+
+ARCHIVOS DE ESTA CORRECCIÓN
+backend/controllers/files.controller.js
+backend/routes/files.routes.js
+backend/scripts/validate-clinical-commerce-pdfs.cjs
+backend/services/clinical-pdf-v6.js
+backend/services/consultation-note-v6.js
+backend/services/file-content.js
+backend/services/payment-receipt.js
+backend/services/report-presentation.js
+backend/services/report-summary.js (nuevo, cálculo compartido UI/Excel)
+backend/services/report-workbook.js
+backend/services/reports.js
+backend/services/study-spreadsheet.js (nuevo)
+backend/tests/clinical-pdf-v6.test.js
+backend/tests/final-round.test.js (nuevo)
+backend/tests/platform-files.test.js
+backend/tests/reports-http.test.js
+frontend/package.json
+frontend/src/App.tsx
+frontend/src/components/ClinicalFlowEditor.tsx
+frontend/src/components/StudyAttachments.tsx (nuevo)
+frontend/src/design-system.css
+frontend/src/lib/files.ts
+frontend/src/pages/Clinica.tsx
+frontend/src/pages/Inventario.tsx
+frontend/src/pages/InventoryLots.tsx
+frontend/src/pages/OrdenesRecepcion.tsx
+frontend/src/pages/ReportCenter.tsx
+frontend/src/pages/Ventas.tsx
+frontend/tests/clinical-commerce-ui.cjs
+frontend/tests/final-round-ui.cjs (nuevo)
+frontend/tests/fixtures/final-round-browser.cjs (nuevo)
+frontend/tests/fixtures/platform-browser.cjs
+frontend/tests/platform-ui.cjs
+supabase/migrations/20261207043010_final_clinical_reports_study_attachments.sql (nuevo)
+supabase/tests/final_round.sql (nuevo)
+supabase/tests/run-clinical-flow-local.cjs
+docs/VALIDACION_RONDA_FINAL_VETTRACK.txt (este informe)
+
+GIT STATUS COMPLETO
+ M backend/controllers/clinical.controller.js
+ M backend/controllers/files.controller.js
+ M backend/controllers/final-operations.controller.js
+ M backend/controllers/inventory.controller.js
+ M backend/controllers/usuarios.controller.js
+ M backend/controllers/usuarios.shared.js
+ M backend/index.js
+ M backend/routes/clinical.routes.js
+ M backend/routes/files.routes.js
+ M backend/routes/final-operations.routes.js
+ M backend/routes/reports.routes.js
+ M backend/routes/usuarios.routes.js
+ M backend/services/clinical-pdf.js
+ M backend/services/file-content.js
+ M backend/services/report-catalog.js
+ M backend/services/report-presentation.js
+ M backend/services/report-workbook.js
+ M backend/services/reports.js
+ M backend/tests/clinical.test.js
+ M backend/tests/final-operations.test.js
+ M backend/tests/inventory.test.js
+ M backend/tests/platform-files.test.js
+ M backend/tests/reports-http.test.js
+ M backend/tests/usuarios.test.js
+ M frontend/package.json
+ M frontend/src/App.tsx
+ M frontend/src/components/StatusBadge.tsx
+ M frontend/src/design-system.css
+ M frontend/src/lib/clinical.ts
+ M frontend/src/lib/files.ts
+ M frontend/src/lib/final-operations.ts
+ M frontend/src/lib/inventory.ts
+ M frontend/src/pages/Clinica.tsx
+ M frontend/src/pages/Expediente.tsx
+ M frontend/src/pages/FinalOperations.tsx
+ M frontend/src/pages/Inventario.tsx
+ M frontend/src/pages/InventoryLots.tsx
+ M frontend/src/pages/OrdenesRecepcion.tsx
+ M frontend/src/pages/ReportCenter.tsx
+ M frontend/src/pages/Usuarios.tsx
+ M frontend/tests/clinical-ui.cjs
+ M frontend/tests/final-ux-ui.cjs
+ M frontend/tests/fixtures/platform-browser.cjs
+ M frontend/tests/global-ui.cjs
+ M frontend/tests/inventory-ui.cjs
+ M frontend/tests/platform-ui.cjs
+ M supabase/tests/inventory.sql
+ M supabase/tests/phase9_reports.sql
+ M supabase/tests/single_consultation_note.sql
+ M supabase/tests/users_roles_permissions.sql
+?? backend/controllers/clinical-flow.controller.js
+?? backend/controllers/commerce.controller.js
+?? backend/routes/commerce.routes.js
+?? backend/scripts/validate-clinical-commerce-pdfs.cjs
+?? backend/scripts/validate-clinical-flow-pdfs.cjs
+?? backend/services/clinical-pdf-v5.js
+?? backend/services/clinical-pdf-v6.js
+?? backend/services/consultation-note-v5.js
+?? backend/services/consultation-note-v6.js
+?? backend/services/payment-receipt.js
+?? backend/services/product-quantity.js
+?? backend/services/report-summary.js
+?? backend/services/study-spreadsheet.js
+?? backend/tests/clinical-pdf-v5.test.js
+?? backend/tests/clinical-pdf-v6.test.js
+?? backend/tests/commerce.test.js
+?? backend/tests/final-round.test.js
+?? docs/20261204032726_clinical_flow_prevention_billing.final.sql.txt
+?? docs/20261204032726_clinical_flow_prevention_billing.sql.txt
+?? docs/AUDITORIA_PRE_DESPLIEGUE_FLUJO_CLINICO.txt
+?? docs/CONTEXTO_VETTRACK_PARA_CHATGPT.txt
+?? docs/CORRECCIONES_D1_D2_D3_D4_D7_FLUJO_CLINICO.txt
+?? docs/CORRECCIONES_STOCK_VENTAS_REPORTES.txt
+?? docs/VALIDACION_FINAL_PRE_DESPLIEGUE_FLUJO_CLINICO.txt
+?? docs/VALIDACION_FLUJO_CLINICO_COBRO.txt
+?? docs/VALIDACION_MEJORAS_CLINICAS_INVENTARIO_VENTAS.txt
+?? docs/VALIDACION_PERMISOS_Y_CICLO_INVENTARIO.txt
+?? docs/VALIDACION_POST_DESPLIEGUE_FLUJO_CLINICO.txt
+?? docs/VALIDACION_RONDA_FINAL_VETTRACK.txt
+?? frontend/src/components/CashFields.tsx
+?? frontend/src/components/ClinicalFlowEditor.tsx
+?? frontend/src/components/InventoryProducts.tsx
+?? frontend/src/components/OrderProducts.tsx
+?? frontend/src/components/StockBalance.tsx
+?? frontend/src/components/StudyAttachments.tsx
+?? frontend/src/lib/cash.ts
+?? frontend/src/lib/commerce.ts
+?? frontend/src/lib/product-quantity.ts
+?? frontend/src/pages/Ventas.tsx
+?? frontend/tests/clinical-commerce-ui.cjs
+?? frontend/tests/clinical-flow-ui.cjs
+?? frontend/tests/final-round-ui.cjs
+?? frontend/tests/fixtures/clinical-flow-browser.cjs
+?? frontend/tests/fixtures/commerce-browser.cjs
+?? frontend/tests/fixtures/final-round-browser.cjs
+?? frontend/tests/fixtures/governance-browser.cjs
+?? frontend/tests/stock-sales-ui.cjs
+?? frontend/tests/user-inventory-ui.cjs
+?? supabase/migrations/20261204032726_clinical_flow_prevention_billing.sql
+?? supabase/migrations/20261206050125_clinical_experience_point_of_sale.sql
+?? supabase/migrations/20261206192208_inventory_sales_reporting_corrections.sql
+?? supabase/migrations/20261206230357_user_governance_inventory_lifecycle.sql
+?? supabase/migrations/20261207043010_final_clinical_reports_study_attachments.sql
+?? supabase/tests/clinical_commerce.sql
+?? supabase/tests/clinical_flow.sql
+?? supabase/tests/clinical_flow_corrections.sql
+?? supabase/tests/final_round.sql
+?? supabase/tests/fixtures/clinical_flow_setup.sql
+?? supabase/tests/run-clinical-flow-local.cjs
+?? supabase/tests/stock_sales_reporting.sql
+?? supabase/tests/user_governance_inventory_lifecycle.sql

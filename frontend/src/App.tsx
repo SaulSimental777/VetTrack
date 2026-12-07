@@ -30,6 +30,7 @@ const Clinica = lazy(() => import('./pages/Clinica'))
 const Expediente = lazy(() => import('./pages/Expediente'))
 const OrdenesRecepcion = lazy(() => import('./pages/OrdenesRecepcion'))
 const Inventario = lazy(() => import('./pages/Inventario'))
+const Ventas = lazy(() => import('./pages/Ventas'))
 const Pagos = lazy(() => import('./pages/FinalOperations').then(m => ({ default: m.Pagos })))
 const Reportes = lazy(() => import('./pages/FinalOperations').then(m => ({ default: m.Reportes })))
 const Configuracion = lazy(() => import('./pages/FinalOperations').then(m => ({ default: m.Configuracion })))
@@ -41,11 +42,12 @@ const clinicRoutes = [
   { path: '/citas', title: 'Citas', permission: 'citas.ver', icon: 'calendar' },
   { path: '/clinica', title: 'Consultas', permission: 'consultas.ver', icon: 'clinical' },
   { path: '/expediente', title: 'Expediente', permission: 'expediente.ver', icon: 'file' },
-  { path: '/ordenes-recepcion', title: 'Órdenes de recepción', permission: 'orden_recepcion.ver', icon: 'file' },
+  { path: '/ordenes-recepcion', title: 'Órdenes de cobro', permission: 'orden_recepcion.ver', icon: 'file' },
   { path: '/medicos', title: 'Médicos', permission: 'medicos.ver', icon: 'people' },
   { path: '/horarios', title: 'Horarios', permission: 'horarios.ver', icon: 'clock' },
   { path: '/servicios', title: 'Servicios', permission: 'servicios.ver', icon: 'clinical' },
   { path: '/inventario', title: 'Inventario', permission: 'inventario.ver', icon: 'box' },
+  { path: '/ventas', title: 'Ventas', permission: 'inventario.vender', icon: 'money' },
   { path: '/proveedores', title: 'Proveedores', permission: 'proveedores.ver', icon: 'people' },
   { path: '/compras', title: 'Compras', permission: 'compras.ver', icon: 'box' },
   { path: '/pagos', title: 'Pagos', permission: 'pagos.ver', icon: 'money' },
@@ -207,7 +209,7 @@ function ClinicWorkspace({ session }: { session: Session }) {
   if (error) return <SessionScreen message={error}><button type="button" className="primary-button" onClick={() => { void refresh().catch(() => {}) }}>Reintentar</button><div className="session-actions"><LogoutButton /></div></SessionScreen>
   if (!access) return <SessionScreen message="Verificando tu clínica y permisos…" />
   const route = clinicRoutes.find(item => item.path === path)
-  const visible = (item: typeof clinicRoutes[number]) => (!item.permission || can(item.permission)) && (!['/clinica','/expediente'].includes(item.path) || ['admin','medico'].includes(access.rol))
+  const visible = (item: typeof clinicRoutes[number]) => (!item.permission || can(item.permission)) && (!['/clinica','/expediente'].includes(item.path) || ['admin','medico'].includes(access.rol)) && (item.path !== '/ventas' || (can('inventario.ver') && ['admin','recepcionista'].includes(access.rol)))
   const allowed = route && visible(route)
   const pageKey = `${access.id}:${access.id_veterinaria}:${access.rol}:${[...access.permisos].sort().join(',')}`
   const roleLabel = { admin: 'Administrador', recepcionista: 'Recepcionista', medico: 'Médico' }[access.rol]
@@ -219,7 +221,7 @@ function ClinicWorkspace({ session }: { session: Session }) {
     <Workspace session={session} clinic={access.nombre_veterinaria} role={roleLabel} userName={access.nombre} logoArchivo={access.logo_archivo} title={route?.title || 'Acceso no autorizado'} navigation={
       <>
         {clinicRoutes.filter(visible).map(item => <div key={item.path}>
-          {item.path === '/configuracion/usuarios' && <div className="nav-section">Configuración</div>}
+          {item.path === clinicRoutes.filter(visible).find(r=>['/configuracion','/configuracion/usuarios','/soporte'].includes(r.path))?.path && <div className="nav-section">Configuración</div>}
           {item.path === '/medicos' && <div className="nav-section">Administración</div>}
           <button type="button" className={`nav-item ${path === item.path ? 'active' : ''}`} title={item.title} aria-label={item.title} aria-current={path === item.path ? 'page' : undefined} onClick={() => { window.location.hash = item.path === '/soporte' ? `/soporte?modulo=${encodeURIComponent(path)}` : item.path }}>
             <Icon name={item.icon} /><span className="nav-label">{item.title}</span>
@@ -241,6 +243,7 @@ function ClinicWorkspace({ session }: { session: Session }) {
           : path === '/expediente' ? <Expediente />
           : path === '/ordenes-recepcion' ? <OrdenesRecepcion />
           : path === '/inventario' ? <Inventario />
+          : path === '/ventas' ? <Ventas />
           : path === '/proveedores' ? <Inventario module="proveedores" />
           : path === '/compras' ? <Inventario module="compras" />
           : path === '/pagos' ? <Pagos />

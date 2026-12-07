@@ -4,6 +4,7 @@ const { loadClinicAccess } = require('../middleware/permissions')
 const { execute } = require('../controllers/final-operations.controller')
 const router = express.Router()
 router.use(auth, loadClinicAccess)
+router.get('/pagos/:id/recibo', require('../controllers/final-operations.controller').receipt)
 router.get('/:operacion', execute)
 router.post('/:operacion', execute)
 module.exports = router

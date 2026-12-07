@@ -39,7 +39,7 @@ BEGIN
   result:=private.cl_finish(consultation_id);
   IF (SELECT count(*) FROM public.documento_clinico WHERE id_consulta=consultation_id)<>1 THEN RAISE EXCEPTION 'Only one document expected'; END IF;
   SELECT id_documento,contenido INTO document_id,payload FROM public.documento_clinico WHERE id_consulta=consultation_id AND tipo='nota_consulta';
-  IF document_id IS NULL OR (payload->>'pdf_version')::integer<>4 THEN RAISE EXCEPTION 'Missing v4 note'; END IF;
+  IF document_id IS NULL OR (payload->>'pdf_version')::integer<>(CASE WHEN to_regprocedure('public.vettrack_comercio(text,jsonb)') IS NOT NULL THEN 6 ELSE 4 END) THEN RAISE EXCEPTION 'Missing current-version note'; END IF;
   IF payload#>>'{contexto,paciente,fecha_nacimiento}'<>'2020-01-01' OR payload#>>'{contexto,propietario,direccion}'<>'Owner test address' THEN RAISE EXCEPTION 'Missing frozen identity fields'; END IF;
   IF payload#>>'{consulta,anamnesis}'<>'Preserved anamnesis' OR payload#>>'{consulta,exploracion_fisica}'<>'Preserved examination' THEN RAISE EXCEPTION 'Clinical data lost'; END IF;
   SELECT contenido INTO internal_order FROM public.orden_recepcion WHERE id_consulta=consultation_id;

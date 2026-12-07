@@ -29,7 +29,7 @@ const recordBody = (kind, body) => {
   if (kind === 'receta') {
     validarCampos(body, ['indicaciones', 'detalles'])
     if (!Array.isArray(body.detalles) || body.detalles.length < 1 || body.detalles.length > 50) fallar(400, 'Selecciona de uno a cincuenta medicamentos.')
-    return { indicaciones: texto(body.indicaciones, 'Las indicaciones', 20000), detalles: body.detalles.map(item => {
+    return { ...(Object.hasOwn(body, 'indicaciones') ? { indicaciones: texto(body.indicaciones, 'Las indicaciones', 20000) } : {}), detalles: body.detalles.map(item => {
       const fields = ['nombre_medicamento', 'principio_activo', 'concentracion', 'presentacion', 'dosis', 'frecuencia', 'duracion', 'via_administracion', 'cantidad', 'indicaciones', 'grupo_prescripcion', 'tiempo_retiro', 'entregar']
       validarCampos(item, [...fields, 'id_producto'])
       const data = Object.fromEntries(fields.filter(key => !['cantidad', 'entregar'].includes(key)).map(key => [key, texto(item[key], key.replaceAll('_', ' '), 5000, ['nombre_medicamento', 'dosis', 'frecuencia', 'duracion', 'via_administracion'].includes(key))]))
@@ -100,6 +100,7 @@ const record = async (req, res) => {
     const kind = req.params.tipo
     const module = kind === 'receta' ? 'recetas' : forms[kind]?.module
     if (!module) fallar(400, 'Tipo de registro clínico no válido.')
+    if (['vacuna', 'desparasitacion', 'estudio'].includes(kind) && !req.body?.id) fallar(400, 'Registra las nuevas aplicaciones, antecedentes y estudios desde el flujo clínico del paciente.')
     if (!req.clinicAccess.permisos.some(key => [module + '.crear', module + '.editar'].includes(key))) fallar(403, 'No tienes permiso para este registro clínico.')
     return res.json(datoRPC(await req.supabase.rpc('vettrack_guardar_registro_clinico', { p_consulta: validarId(req.params.id), p_tipo: kind, p_datos: recordBody(kind, req.body) })))
   } catch (error) { return responderError(res, error) }

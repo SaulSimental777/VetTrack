@@ -37,6 +37,51 @@ const request = async (route, method = 'GET', body, token = 'valid') => {
   return { status: r.status, body: r.headers.get('content-type')?.includes('application/pdf') ? Buffer.from(await r.arrayBuffer()) : await r.json(), headers: r.headers }
 }
 const medication = (group = 'II') => ({ nombre_medicamento: 'Medicamento de prueba', principio_activo: 'Registrado por MVZ', concentracion: 'Concentración', presentacion: 'Presentación', dosis: 'Dosis registrada', frecuencia: 'Frecuencia registrada', duracion: 'Duración registrada', via_administracion: 'Vía registrada', cantidad: 1, grupo_prescripcion: group, indicaciones: 'Uso según MVZ', tiempo_retiro: 'No aplica', entregar: false })
+test('preventive antecedent uses patient JWT RPC without a fictitious consultation or tenant input', async () => {
+  const body = { registro_tipo: 'antecedente', origen: 'cartilla', evidencia: 'verificada', nombre: 'Rabia', fecha_aplicacion: '2020-01-01', idempotencia: id(90) }
+  plan('vettrack_flujo_clinico', { registro: { id_vacuna: id(91) } }, args => assert.deepEqual(args, { p_tipo: 'vacuna', p_datos: { ...body, id_mascota: id(4) } }))
+  assert.equal((await request(`/pacientes/${id(4)}/flujo/vacuna`, 'POST', body)).status, 200)
+  assert.equal((await request(`/pacientes/${id(4)}/flujo/vacuna`, 'POST', { ...body, id_veterinaria: id(8) })).status, 400)
+  state.profile.rol = 'recepcionista'
+  assert.equal((await request(`/pacientes/${id(4)}/flujo/vacuna`, 'POST', body)).status, 403)
+})
+test('three simple preventive captures derive metadata without requiring historical dates or deworming dose', async () => {
+  for (const kind of ['vacuna', 'desparasitacion']) for (const capture of ['antecedente', 'propietario', 'clinica']) {
+    const body = { captura_tipo: capture, idempotencia: id(90), [kind === 'vacuna' ? 'nombre' : 'producto']: 'Preventivo registrado', ...(capture === 'antecedente' ? {} : { id_consulta: id(3), [kind === 'vacuna' ? 'fecha_aplicacion' : 'fecha']: '2026-12-05' }), ...(capture === 'clinica' ? { id_producto: id(8), cantidad: 1 } : {}) }
+    plan('vettrack_flujo_clinico', { registro: {} }, args => {
+      assert.equal(args.p_datos.registro_tipo, capture === 'antecedente' ? 'antecedente' : 'aplicacion')
+      assert.equal(args.p_datos.origen, capture === 'clinica' ? 'esta_clinica' : 'propietario')
+      assert.equal(args.p_datos.evidencia, capture === 'antecedente' ? 'referida' : 'verificada')
+      assert.equal(args.p_datos.id_mascota, id(4))
+      assert.equal(args.p_datos.dosis, undefined)
+    })
+    assert.equal((await request(`/pacientes/${id(4)}/flujo/${kind}`, 'POST', body)).status, 200)
+  }
+})
+test('preventive capture rejects stock on owner/antecedent modes and incomplete clinic application', async () => {
+  for (const body of [
+    { captura_tipo: 'antecedente', id_consulta: id(3) },
+    { captura_tipo: 'antecedente', id_producto: id(8), cantidad: 1 },
+    { captura_tipo: 'propietario', id_consulta: id(3), id_producto: id(8), cantidad: 1 },
+    { captura_tipo: 'clinica', id_consulta: id(3) },
+    { captura_tipo: 'propietario' },
+    { captura_tipo: 'inexistente' },
+  ]) assert.equal((await request(`/pacientes/${id(4)}/flujo/vacuna`, 'POST', { nombre: 'Registro', idempotencia: id(90), ...body })).status, 400)
+  assert.deepEqual(state.calls, [])
+})
+test('requested studies accept no result/date; completion submits original study and consultation IDs', async () => {
+  const body = { tipo: 'radiografia', nombre: 'Tórax', indicacion: 'Valorar lesión', fecha_solicitud: '2026-12-03', estado: 'solicitado', origen: 'esta_clinica', id_consulta: id(3), idempotencia: id(90) }
+  plan('vettrack_flujo_clinico', {}, args => { assert.equal(args.p_datos.fecha, undefined); assert.equal(args.p_datos.resultado, undefined) })
+  assert.equal((await request(`/pacientes/${id(4)}/flujo/estudio`, 'POST', body)).status, 200)
+  const completed = { ...body, id: id(91), estado: 'finalizado', fecha: '2026-12-04', resultado: 'Texto original' }
+  plan('vettrack_flujo_clinico', {}, args => { assert.equal(args.p_datos.id, id(91)); assert.equal(args.p_datos.id_consulta, id(3)) })
+  assert.equal((await request(`/pacientes/${id(4)}/flujo/estudio`, 'POST', completed)).status, 200)
+  assert.equal((await request(`/pacientes/${id(4)}/flujo/estudio`, 'POST', { ...completed, fecha: '2026-02-30' })).status, 400)
+})
+test('omitting redundant recipe instructions preserves omission in the database request', async () => {
+  plan('vettrack_guardar_registro_clinico', {}, args => assert.equal(Object.hasOwn(args.p_datos, 'indicaciones'), false))
+  assert.equal((await request(`/consultas/${id(3)}/registros/receta`, 'POST', { detalles: [medication('III')] })).status, 200)
+})
 const document = (kind = 'receta_simple', group = 'II') => ({
   id_documento: id(10), id_consulta: id(3), revision: 1, tipo: kind, creado_en: '2026-11-07T00:00:00Z',
   contenido: { consulta: { motivo_consulta: 'Motivo', anamnesis: 'Texto clínico', peso: 12, fecha_fin: '2026-11-07T00:00:00Z', indicaciones: 'Seguimiento', proxima_cita: '2026-12-01' },
@@ -174,4 +219,34 @@ test('PDF generation rejects Group I, unclassified medications and missing profe
   const missing = document(); missing.contenido.contexto.medico.cedula_profesional = null
   assert.throws(() => validatePrescription(missing.contenido), /cédula/)
   await assert.rejects(generateClinicalPDF(document('receta_simple', 'I')), /cuantificada autorizada/)
+})
+
+test('old preventive/study create endpoints reject new legacy records before RPC', async () => {
+  for (const kind of ['vacuna','desparasitacion','estudio']) assert.equal((await request('/consultas/'+id(3)+'/registros/'+kind,'POST',{})).status,400)
+  assert.deepEqual(state.calls,[])
+  plan('vettrack_guardar_registro_clinico',{},args=>assert.equal(args.p_datos.id,id(40)))
+  assert.equal((await request('/consultas/'+id(3)+'/registros/vacuna','POST',{id:id(40),nombre:'Histórica',fecha_aplicacion:'2020-01-01'})).status,200)
+})
+test('study contract rejects initial attachments, external requests and performed request fields; allows saved final evidence',async()=>{
+  const route='/pacientes/'+id(4)+'/flujo/estudio'
+  const requested={tipo:'laboratorio',nombre:'Estudio',estado:'solicitado',origen:'esta_clinica',indicacion:'Motivo',fecha_solicitud:'2026-12-03',id_consulta:id(3),idempotencia:id(90)}
+  for(const extra of [{origen:'externo'},{fecha:'2026-12-03'},{resultado:'Resultado'},{archivo_adjunto:null},{archivo_adjunto:id(8)},{archivo_url:null},{archivo_url:'https://example.com/evidence'}]) assert.equal((await request(route,'POST',{...requested,...extra})).status,400)
+  const external={tipo:'laboratorio',nombre:'Externo',estado:'finalizado',origen:'externo',fecha:'2026-12-03',resultado:'Resultado',idempotencia:id(90)}
+  for(const extra of [{archivo_adjunto:null},{archivo_url:'https://example.com/evidence'},{fecha:null},{resultado:null},{estado:'solicitado'},{origen:'esta_clinica'}]) assert.equal((await request(route,'POST',{...external,...extra})).status,400)
+  assert.deepEqual(state.calls,[])
+  plan('vettrack_flujo_clinico',{},args=>assert.equal(Object.hasOwn(args.p_datos,'archivo_adjunto'),false))
+  assert.equal((await request(route,'POST',external)).status,200)
+  plan('vettrack_flujo_clinico',{},args=>assert.equal(args.p_datos.archivo_adjunto,id(8)))
+  assert.equal((await request(route,'POST',{...external,id:id(91),archivo_adjunto:id(8)})).status,200)
+})
+test('clinical request key is stable across retries and kinds; physical identity is assigned by guarded SQL',async()=>{
+  state.permissions.push('inventario.uso_clinico')
+  for(const kind of ['vacuna','desparasitacion']){
+    const body={idempotencia:id(90),id_consulta:id(3),registro_tipo:'aplicacion',origen:'esta_clinica',evidencia:'verificada',id_producto:id(10),cantidad:1,...(kind==='vacuna'?{nombre:'Vacuna',fecha_aplicacion:'2026-12-03'}:{producto:'Producto',dosis:'1 ml',fecha:'2026-12-03'})}
+    for(let retry=0;retry<2;retry++){
+      plan('vettrack_flujo_clinico',{},args=>{assert.equal(args.p_datos.idempotencia,id(90));assert.equal(Object.hasOwn(args.p_datos,'id_movimiento'),false)})
+      assert.equal((await request('/pacientes/'+id(4)+'/flujo/'+kind,'POST',body)).status,200)
+    }
+    assert.equal((await request('/pacientes/'+id(4)+'/flujo/'+kind,'POST',{...body,id_movimiento:id(99)})).status,400)
+  }
 })

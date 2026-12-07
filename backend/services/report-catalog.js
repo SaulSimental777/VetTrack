@@ -6,7 +6,7 @@ const groups = [
  ['Médicos', [['actividad_medico','Actividad por médico','consultas'],['carga_trabajo','Carga de trabajo','citas'],['servicios_medico','Servicios por médico','citas']]],
  ['Finanzas', [['ingresos','Ingresos registrados','pagos'],['pagos','Pagos','pagos'],['metodos_pago','Métodos de pago','pagos'],['servicios_ingreso','Servicios con mayor ingreso registrado','pagos'],['ticket_promedio','Ticket promedio','pagos'],['clientes_gasto','Clientes con mayor gasto registrado','pagos']]],
  ['Inventario y compras', [['inventario','Inventario actual','inventario'],['stock_bajo','Stock crítico','inventario'],['uso_inventario','Productos más utilizados','inventario'],['productos_comprados','Productos más comprados','compras'],['caducidades','Lotes y caducidades','inventario'],['compras','Compras','compras'],['proveedores','Proveedores','proveedores']]],
- ['Administración', [['ordenes','Órdenes de recepción','orden_recepcion'],['servicios','Servicios','servicios'],['usuarios','Usuarios','usuarios']]],
+ ['Administración', [['ordenes','Órdenes de cobro','orden_recepcion'],['servicios','Servicios','servicios'],['usuarios','Usuarios','usuarios']]],
 ]
 const catalog = groups.flatMap(([area, items]) => items.map(([id,title,module]) => ({ id,title,area,permission:`${module}.ver` })))
 catalog.push({id:'servicios_realizados',title:'Servicios realizados',area:'Citas y operación',permission:'citas.ver'})
@@ -16,5 +16,12 @@ const source = { pacientes_frecuentes:'pacientes',perfil_clientes:'propietarios'
 source.actividad_medico='citas';source.servicios_realizados='citas'
 source.productos_utilizados='uso_inventario'
 catalog.push({id:'productos_vendidos',title:'Productos más vendidos',area:'Inventario y compras',permission:'inventario.movimientos'})
-source.productos_vendidos='uso_inventario'
+source.productos_vendidos='productos_vendidos'
+catalog.push({id:'movimientos_inventario',title:'Movimientos de inventario',area:'Inventario y compras',permission:'inventario.movimientos'})
+source.movimientos_inventario='movimientos'
 module.exports = { catalog, source }
+// Sales lines and their paid income share one authorized commercial source.
+for (const [id,title] of [['ventas','Ventas'],['ingresos_ventas','Ingresos por ventas']]) {
+ catalog.push({id,title,area:'Finanzas',permission:'inventario.vender',permissions:['inventario.ver','pagos.ver'],roles:['admin','recepcionista']})
+ source[id]='ventas'
+}

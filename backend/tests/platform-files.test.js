@@ -33,6 +33,20 @@ before(async()=>{server=app.listen(0,'127.0.0.1');await new Promise(r=>server.on
 after(async()=>new Promise(r=>server.close(r)))
 beforeEach(()=>Object.assign(state,{metadata:{},permissions:['compras.administrar','compras.recibir','compras.ver','consultas.ver','consultas.editar','estudios.crear','estudios.ver','propietarios.ver','citas.ver','configuracion.editar'],profile:{id:id(1),id_veterinaria:id(2),rol:'admin',activo:true},plans:[],rpc:[],auth:[],db:[],dbResults:[],storage:[],authErrors:[],uploadError:null,download:null,removeError:null,createError:null,createThrow:false,cleanupError:null,targetMetadata:{}}))
 const plan=(data,check,error,name)=>state.plans.push({data,check,error,name})
+test('study attachments list uses its scoped JWT RPC and never privileged Storage or Auth',async()=>{
+ const rows=[{id_archivo:id(3),nombre:'Original.xlsx',mime:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',tamano:100,creado_en:'2026-12-06T18:00:00Z',cargado_por:'MVZ de prueba',estado:'listo'}]
+ plan(rows,args=>assert.deepEqual(args,{p_id:id(10)}),null,'vettrack_archivos_estudio')
+ const result=await request('/api/archivos/estudio/'+id(10));assert.equal(result.status,200);assert.deepEqual(result.body,rows);assert.deepEqual(state.storage,[]);assert.deepEqual(state.auth,[])
+ for(const code of ['42501','P0002']){plan(null,undefined,{code},'vettrack_archivos_estudio');assert.equal((await request('/api/archivos/estudio/'+id(10))).status,code==='42501'?403:404)}
+ assert.equal((await request('/api/archivos/estudio/'+id(10)+'?id_veterinaria='+id(99))).status,400)
+})
+test('new spreadsheet MIME reservations are study-only and downloads preserve original names privately',async()=>{
+ const mime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',body={categoria:'estudios_resultado',contexto_id:id(10),nombre:'Resultado original.xlsx',mime,tamano:100}
+ for(const categoria of ['logo','compras','estudios','vacunas','soporte'])assert.equal((await request('/api/archivos','POST',{...body,categoria})).status,400)
+ plan(file({...body}));assert.equal((await request('/api/archivos','POST',body)).status,201)
+ plan(file({...body,estado:'listo'}));state.download=Buffer.from('original bytes');const result=await request('/api/archivos/'+id(3));assert.equal(result.status,200)
+ assert.match(result.headers.get('content-disposition'),/^attachment;/);assert.equal(result.headers.get('content-type').split(';')[0],mime);assert.match(result.headers.get('cache-control'),/no-store/);assert.equal(state.storage.at(-1).scope,'jwt')
+})
 const request=async(path,method='GET',body,token='valid',mime)=>{
  const r=await fetch(base+path,{method,headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body!==undefined?{'Content-Type':mime||'application/json'}:{})},...(body!==undefined?{body:mime?body:JSON.stringify(body)}:{})})
  return {status:r.status,body:r.status===204?null:r.headers.get('Content-Type')?.includes('application/json')?await r.json():Buffer.from(await r.arrayBuffer()),headers:r.headers}
@@ -145,9 +159,9 @@ test('next appointment is compared to the canonical consultation date in Tijuana
  plan({consulta:{fecha_inicio:'2026-11-08T01:00:00Z'}},null,null,'vettrack_consulta');const r=await request('/api/clinica/consultas/'+id(5),'PUT',{proxima_cita:'2026-11-06'});assert.equal(r.status,400);assert.match(r.body.error,/anterior/);assert.equal(state.rpc.length,1)
  plan({consulta:{fecha_inicio:'2026-11-08T01:00:00Z'}},null,null,'vettrack_consulta');plan({consulta:{}},null,null,'vettrack_guardar_consulta');assert.equal((await request('/api/clinica/consultas/'+id(5),'PUT',{proxima_cita:'2026-11-07'})).status,200)
 })
-test('study attachment UUID coexists with legacy HTTPS without accepting another Tenant',async()=>{
- plan({estudios:[]},args=>assert.equal(args.p_datos.archivo_adjunto,id(3)),null,'vettrack_guardar_registro_clinico');assert.equal((await request('/api/clinica/consultas/'+id(5)+'/registros/estudio','POST',{tipo:'laboratorio',nombre:'Estudio',fecha:'2026-11-07',archivo_adjunto:id(3)})).status,200)
- assert.equal((await request('/api/clinica/consultas/'+id(5)+'/registros/estudio','POST',{tipo:'laboratorio',nombre:'Estudio',fecha:'2026-11-07',archivo_adjunto:'bad'})).status,400)
+test('historical study edit accepts attachment UUID and rejects malformed evidence',async()=>{
+ plan({estudios:[]},args=>assert.equal(args.p_datos.archivo_adjunto,id(3)),null,'vettrack_guardar_registro_clinico');assert.equal((await request('/api/clinica/consultas/'+id(5)+'/registros/estudio','POST',{id:id(6),tipo:'laboratorio',nombre:'Estudio',fecha:'2026-11-07',archivo_adjunto:id(3)})).status,200)
+ assert.equal((await request('/api/clinica/consultas/'+id(5)+'/registros/estudio','POST',{id:id(6),tipo:'laboratorio',nombre:'Estudio',fecha:'2026-11-07',archivo_adjunto:'bad'})).status,400)
 })
 test('content validation recognizes PDF and JPEG signatures and limits dimensions',()=>{
  const {validateFile}=require('../services/file-content');const pdf=Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF');assert.equal(validateFile(pdf,{mime:'application/pdf',tamano:pdf.length,categoria:'compras'}).mime,'application/pdf')
